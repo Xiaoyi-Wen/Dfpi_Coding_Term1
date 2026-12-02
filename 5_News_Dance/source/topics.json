@@ -1,0 +1,1734 @@
+{
+"3184148": {
+"main": "Agents",
+"second": "Funding"
+},
+"3184108": {
+"main": "Deals",
+"second": "Data centers"
+},
+"3184089": {
+"main": "Launches",
+"second": ""
+},
+"3184048": {
+"main": "Data centers",
+"second": ""
+},
+"3184041": {
+"main": "Safety",
+"second": ""
+},
+"3184023": {
+"main": "Agents",
+"second": "Consumer apps"
+},
+"3184013": {
+"main": "Policy",
+"second": ""
+},
+"3184004": {
+"main": "Funding",
+"second": ""
+},
+"3183989": {
+"main": "Funding",
+"second": ""
+},
+"3183846": {
+"main": "Agents",
+"second": "Funding"
+},
+"3183862": {
+"main": "Revenue",
+"second": "IPO"
+},
+"3183715": {
+"main": "IPO",
+"second": "Funding"
+},
+"3183738": {
+"main": "Consumer apps",
+"second": ""
+},
+"3183832": {
+"main": "Funding",
+"second": "Revenue"
+},
+"3183083": {
+"main": "Agents",
+"second": "Launches"
+},
+"3183584": {
+"main": "Devices",
+"second": "Models"
+},
+"3183613": {
+"main": "Safety",
+"second": "Funding"
+},
+"3183526": {
+"main": "Deals",
+"second": "Consumer apps"
+},
+"3183579": {
+"main": "Agents",
+"second": "Deals"
+},
+"3183295": {
+"main": "Data centers",
+"second": ""
+},
+"3183095": {
+"main": "Safety",
+"second": ""
+},
+"3183387": {
+"main": "Funding",
+"second": "Revenue"
+},
+"3183224": {
+"main": "Revenue",
+"second": ""
+},
+"3183253": {
+"main": "Deals",
+"second": "Agents"
+},
+"3183214": {
+"main": "Deals",
+"second": ""
+},
+"3183122": {
+"main": "Launches",
+"second": "Consumer apps"
+},
+"3183181": {
+"main": "Consumer apps",
+"second": ""
+},
+"3182668": {
+"main": "Models",
+"second": "Security"
+},
+"3183099": {
+"main": "Security",
+"second": "China"
+},
+"3183106": {
+"main": "Funding",
+"second": "Models"
+},
+"3183066": {
+"main": "Funding",
+"second": "Agents"
+},
+"3182652": {
+"main": "Deals",
+"second": ""
+},
+"3182981": {
+"main": "Consumer apps",
+"second": ""
+},
+"3182841": {
+"main": "Revenue",
+"second": ""
+},
+"3182884": {
+"main": "Revenue",
+"second": "Launches"
+},
+"3182880": {
+"main": "Revenue",
+"second": ""
+},
+"3182838": {
+"main": "Revenue",
+"second": ""
+},
+"3182643": {
+"main": "Revenue",
+"second": "Launches"
+},
+"3182776": {
+"main": "Security",
+"second": ""
+},
+"3182774": {
+"main": "Security",
+"second": ""
+},
+"3182509": {
+"main": "Agents",
+"second": "Launches"
+},
+"3182578": {
+"main": "Coding",
+"second": "Consumer apps"
+},
+"3182042": {
+"main": "Safety",
+"second": ""
+},
+"3182513": {
+"main": "Security",
+"second": ""
+},
+"3182159": {
+"main": "Models",
+"second": ""
+},
+"3182406": {
+"main": "IPO",
+"second": "Funding"
+},
+"3182387": {
+"main": "Safety",
+"second": ""
+},
+"3181301": {
+"main": "Data centers",
+"second": "Safety"
+},
+"3182297": {
+"main": "Safety",
+"second": "Agents"
+},
+"3182153": {
+"main": "IPO",
+"second": "Exec moves"
+},
+"3182189": {
+"main": "Funding",
+"second": ""
+},
+"3182002": {
+"main": "Models",
+"second": ""
+},
+"3182045": {
+"main": "Models",
+"second": ""
+},
+"3182018": {
+"main": "Exec moves",
+"second": "Deals"
+},
+"3182015": {
+"main": "Security",
+"second": ""
+},
+"3181881": {
+"main": "Funding",
+"second": "Chips"
+},
+"3181922": {
+"main": "Launches",
+"second": "Models"
+},
+"3181625": {
+"main": "Funding",
+"second": "Models"
+},
+"3181218": {
+"main": "Agents",
+"second": "Coding"
+},
+"3181989": {
+"main": "Safety",
+"second": "China"
+},
+"3181689": {
+"main": "IPO",
+"second": "Deals"
+},
+"3181659": {
+"main": "Funding",
+"second": "Chips"
+},
+"3181633": {
+"main": "IPO",
+"second": "Revenue"
+},
+"3181554": {
+"main": "Models",
+"second": "Launches"
+},
+"3181532": {
+"main": "Revenue",
+"second": ""
+},
+"3067743": {
+"main": "Devices",
+"second": ""
+},
+"3181514": {
+"main": "Security",
+"second": ""
+},
+"3162590": {
+"main": "Deals",
+"second": "Agents"
+},
+"3181490": {
+"main": "Models",
+"second": ""
+},
+"3181243": {
+"main": "Models",
+"second": "Safety"
+},
+"3173132": {
+"main": "Agents",
+"second": ""
+},
+"3181396": {
+"main": "Safety",
+"second": ""
+},
+"3181412": {
+"main": "Devices",
+"second": ""
+},
+"3181271": {
+"main": "Funding",
+"second": ""
+},
+"3180898": {
+"main": "Deals",
+"second": "Devices"
+},
+"3181016": {
+"main": "Agents",
+"second": "Models"
+},
+"3180936": {
+"main": "Funding",
+"second": ""
+},
+"3180727": {
+"main": "Agents",
+"second": "Security"
+},
+"3180617": {
+"main": "Models",
+"second": "Launches"
+},
+"3180667": {
+"main": "Models",
+"second": ""
+},
+"3180761": {
+"main": "Models",
+"second": "Agents"
+},
+"3180678": {
+"main": "Security",
+"second": ""
+},
+"3180196": {
+"main": "Agents",
+"second": ""
+},
+"3180626": {
+"main": "Agents",
+"second": "Consumer apps"
+},
+"3180587": {
+"main": "Agents",
+"second": ""
+},
+"3180570": {
+"main": "Launches",
+"second": "Devices"
+},
+"3180589": {
+"main": "Funding",
+"second": "China"
+},
+"3180358": {
+"main": "Funding",
+"second": ""
+},
+"3180349": {
+"main": "Funding",
+"second": ""
+},
+"3168635": {
+"main": "Funding",
+"second": ""
+},
+"3180391": {
+"main": "Launches",
+"second": "Consumer apps"
+},
+"3180324": {
+"main": "Models",
+"second": "Coding"
+},
+"3180139": {
+"main": "Agents",
+"second": "Deals"
+},
+"3180197": {
+"main": "Security",
+"second": "Safety"
+},
+"3180202": {
+"main": "Funding",
+"second": ""
+},
+"3179812": {
+"main": "Jobs",
+"second": ""
+},
+"3179755": {
+"main": "Policy",
+"second": "Safety"
+},
+"3179822": {
+"main": "Safety",
+"second": "Creators"
+},
+"3179891": {
+"main": "Funding",
+"second": "Chips"
+},
+"3179777": {
+"main": "Revenue",
+"second": "Agents"
+},
+"3179783": {
+"main": "Deals",
+"second": "Models"
+},
+"3179702": {
+"main": "Coding",
+"second": "Devices"
+},
+"3179763": {
+"main": "Launches",
+"second": ""
+},
+"3179732": {
+"main": "Funding",
+"second": ""
+},
+"3179696": {
+"main": "Launches",
+"second": "Consumer apps"
+},
+"3179644": {
+"main": "Funding",
+"second": "Devices"
+},
+"3179291": {
+"main": "Models",
+"second": "Devices"
+},
+"3179569": {
+"main": "Agents",
+"second": ""
+},
+"3179571": {
+"main": "China",
+"second": "Security"
+},
+"3179067": {
+"main": "Models",
+"second": "Devices"
+},
+"3178995": {
+"main": "Agents",
+"second": "Consumer apps"
+},
+"3179152": {
+"main": "Funding",
+"second": ""
+},
+"3179517": {
+"main": "Safety",
+"second": "Policy"
+},
+"3179487": {
+"main": "Deals",
+"second": ""
+},
+"3178312": {
+"main": "Safety",
+"second": "Models"
+},
+"3179279": {
+"main": "Security",
+"second": "Agents"
+},
+"3179099": {
+"main": "Coding",
+"second": "Chips"
+},
+"3179164": {
+"main": "Security",
+"second": "Coding"
+},
+"3179141": {
+"main": "Funding",
+"second": ""
+},
+"3179172": {
+"main": "Launches",
+"second": ""
+},
+"3179171": {
+"main": "Funding",
+"second": "Chips"
+},
+"3179051": {
+"main": "Agents",
+"second": "Consumer apps"
+},
+"3177977": {
+"main": "Models",
+"second": "Agents"
+},
+"3166117": {
+"main": "Agents",
+"second": "Devices"
+},
+"3178960": {
+"main": "Funding",
+"second": ""
+},
+"3178949": {
+"main": "Deals",
+"second": "Jobs"
+},
+"3178941": {
+"main": "Policy",
+"second": "Safety"
+},
+"3178934": {
+"main": "Jobs",
+"second": ""
+},
+"3178496": {
+"main": "Coding",
+"second": ""
+},
+"3178813": {
+"main": "Security",
+"second": ""
+},
+"3176205": {
+"main": "Devices",
+"second": "Models"
+},
+"3176211": {
+"main": "Devices",
+"second": "Models"
+},
+"3178756": {
+"main": "Models",
+"second": ""
+},
+"3178711": {
+"main": "Models",
+"second": "Launches"
+},
+"3178550": {
+"main": "Creators",
+"second": ""
+},
+"3177529": {
+"main": "Devices",
+"second": ""
+},
+"3178541": {
+"main": "Agents",
+"second": "Jobs"
+},
+"3178431": {
+"main": "Revenue",
+"second": "Deals"
+},
+"3178309": {
+"main": "Models",
+"second": "Launches"
+},
+"3178363": {
+"main": "Devices",
+"second": "Agents"
+},
+"3178367": {
+"main": "Safety",
+"second": ""
+},
+"3178080": {
+"main": "Launches",
+"second": "Coding"
+},
+"3177351": {
+"main": "Agents",
+"second": "Devices"
+},
+"3178088": {
+"main": "Launches",
+"second": "Consumer apps"
+},
+"3177560": {
+"main": "Launches",
+"second": "Devices"
+},
+"3177541": {
+"main": "Agents",
+"second": "Launches"
+},
+"3177960": {
+"main": "Chips",
+"second": ""
+},
+"3175869": {
+"main": "Models",
+"second": "Devices"
+},
+"3177812": {
+"main": "Security",
+"second": "Safety"
+},
+"3177775": {
+"main": "Launches",
+"second": "Models"
+},
+"3175750": {
+"main": "Agents",
+"second": "Security"
+},
+"3177470": {
+"main": "Consumer apps",
+"second": ""
+},
+"3177533": {
+"main": "Funding",
+"second": "Launches"
+},
+"3173327": {
+"main": "Agents",
+"second": "Launches"
+},
+"3177088": {
+"main": "Funding",
+"second": "Revenue"
+},
+"3177396": {
+"main": "Devices",
+"second": ""
+},
+"3177414": {
+"main": "Devices",
+"second": "Agents"
+},
+"3173266": {
+"main": "Devices",
+"second": "Coding"
+},
+"3177406": {
+"main": "Safety",
+"second": ""
+},
+"3177352": {
+"main": "Other",
+"second": ""
+},
+"3173721": {
+"main": "Devices",
+"second": "Models"
+},
+"3177267": {
+"main": "Consumer apps",
+"second": ""
+},
+"3176775": {
+"main": "Security",
+"second": "Funding"
+},
+"3176600": {
+"main": "Launches",
+"second": "Coding"
+},
+"3172378": {
+"main": "Deals",
+"second": "Devices"
+},
+"3176969": {
+"main": "Launches",
+"second": "Revenue"
+},
+"3175284": {
+"main": "Agents",
+"second": "Security"
+},
+"3176907": {
+"main": "Deals",
+"second": "Funding"
+},
+"3176752": {
+"main": "Models",
+"second": ""
+},
+"3176669": {
+"main": "Deals",
+"second": "Models"
+},
+"3175181": {
+"main": "Launches",
+"second": "Coding"
+},
+"3176628": {
+"main": "Policy",
+"second": ""
+},
+"3176454": {
+"main": "Launches",
+"second": "Coding"
+},
+"3176520": {
+"main": "Funding",
+"second": "Safety"
+},
+"3176490": {
+"main": "Launches",
+"second": "Devices"
+},
+"3176460": {
+"main": "Policy",
+"second": "Data centers"
+},
+"3176054": {
+"main": "Models",
+"second": "Devices"
+},
+"3176448": {
+"main": "Safety",
+"second": ""
+},
+"3176436": {
+"main": "Deals",
+"second": "Agents"
+},
+"3176323": {
+"main": "Safety",
+"second": "Agents"
+},
+"3176290": {
+"main": "Models",
+"second": "Funding"
+},
+"3176212": {
+"main": "Safety",
+"second": ""
+},
+"3176138": {
+"main": "Data centers",
+"second": "Policy"
+},
+"3176135": {
+"main": "Data centers",
+"second": "Safety"
+},
+"3174693": {
+"main": "Devices",
+"second": ""
+},
+"3175674": {
+"main": "Safety",
+"second": ""
+},
+"3176079": {
+"main": "Consumer apps",
+"second": "Revenue"
+},
+"3175918": {
+"main": "Security",
+"second": ""
+},
+"3175894": {
+"main": "Exec moves",
+"second": "Safety"
+},
+"3175682": {
+"main": "Creators",
+"second": ""
+},
+"3175734": {
+"main": "Funding",
+"second": "Revenue"
+},
+"3175754": {
+"main": "Revenue",
+"second": ""
+},
+"3175776": {
+"main": "Agents",
+"second": ""
+},
+"3175777": {
+"main": "Policy",
+"second": "Safety"
+},
+"3175311": {
+"main": "Models",
+"second": ""
+},
+"3175308": {
+"main": "Devices",
+"second": "Agents"
+},
+"3175658": {
+"main": "Agents",
+"second": "Coding"
+},
+"3174041": {
+"main": "Funding",
+"second": "Agents"
+},
+"3175506": {
+"main": "Launches",
+"second": "Models"
+},
+"3175521": {
+"main": "Funding",
+"second": ""
+},
+"3175337": {
+"main": "Funding",
+"second": "Agents"
+},
+"3175292": {
+"main": "Devices",
+"second": "Launches"
+},
+"3175232": {
+"main": "Launches",
+"second": "Agents"
+},
+"3175219": {
+"main": "Safety",
+"second": "Consumer apps"
+},
+"3174749": {
+"main": "Launches",
+"second": ""
+},
+"3175177": {
+"main": "Security",
+"second": "Models"
+},
+"3174992": {
+"main": "Funding",
+"second": ""
+},
+"3174791": {
+"main": "Devices",
+"second": "Safety"
+},
+"3175054": {
+"main": "Launches",
+"second": "Coding"
+},
+"3174903": {
+"main": "Models",
+"second": "Devices"
+},
+"3174722": {
+"main": "Funding",
+"second": ""
+},
+"3174464": {
+"main": "Models",
+"second": ""
+},
+"3174674": {
+"main": "Funding",
+"second": "IPO"
+},
+"3174440": {
+"main": "Agents",
+"second": ""
+},
+"3174492": {
+"main": "Agents",
+"second": "Launches"
+},
+"3166195": {
+"main": "Models",
+"second": "Launches"
+},
+"3174443": {
+"main": "Funding",
+"second": "Launches"
+},
+"3174448": {
+"main": "Coding",
+"second": ""
+},
+"3174387": {
+"main": "Models",
+"second": ""
+},
+"3174331": {
+"main": "Launches",
+"second": "Models"
+},
+"3162545": {
+"main": "Launches",
+"second": "Devices"
+},
+"3173997": {
+"main": "Policy",
+"second": "Launches"
+},
+"3173994": {
+"main": "Models",
+"second": ""
+},
+"3173877": {
+"main": "Agents",
+"second": ""
+},
+"3173828": {
+"main": "Agents",
+"second": "Launches"
+},
+"3173232": {
+"main": "Consumer apps",
+"second": ""
+},
+"3155017": {
+"main": "Launches",
+"second": "Consumer apps"
+},
+"3173686": {
+"main": "Agents",
+"second": "Jobs"
+},
+"3173723": {
+"main": "Launches",
+"second": "Revenue"
+},
+"3173705": {
+"main": "Agents",
+"second": ""
+},
+"3173325": {
+"main": "Safety",
+"second": "Models"
+},
+"3173559": {
+"main": "Security",
+"second": ""
+},
+"3173555": {
+"main": "Safety",
+"second": "Policy"
+},
+"3173547": {
+"main": "Policy",
+"second": "Safety"
+},
+"3173505": {
+"main": "Data centers",
+"second": ""
+},
+"3173499": {
+"main": "Safety",
+"second": ""
+},
+"3173444": {
+"main": "Agents",
+"second": "Devices"
+},
+"3173395": {
+"main": "Deals",
+"second": "Funding"
+},
+"3173313": {
+"main": "Safety",
+"second": "Agents"
+},
+"3173316": {
+"main": "Policy",
+"second": "Safety"
+},
+"3173314": {
+"main": "Policy",
+"second": "Safety"
+},
+"3172764": {
+"main": "Safety",
+"second": "Models"
+},
+"3173199": {
+"main": "Safety",
+"second": ""
+},
+"3172859": {
+"main": "Safety",
+"second": ""
+},
+"3172830": {
+"main": "Consumer apps",
+"second": ""
+},
+"3172746": {
+"main": "Devices",
+"second": "Chips"
+},
+"3172737": {
+"main": "Exec moves",
+"second": ""
+},
+"3172744": {
+"main": "Models",
+"second": "Safety"
+},
+"3172717": {
+"main": "Models",
+"second": ""
+},
+"3172692": {
+"main": "Agents",
+"second": "Launches"
+},
+"3172101": {
+"main": "Agents",
+"second": "Launches"
+},
+"3169890": {
+"main": "Agents",
+"second": "Funding"
+},
+"3172360": {
+"main": "Devices",
+"second": "Launches"
+},
+"3172532": {
+"main": "Models",
+"second": ""
+},
+"3172428": {
+"main": "Funding",
+"second": ""
+},
+"3172187": {
+"main": "Models",
+"second": "Launches"
+},
+"3172305": {
+"main": "Funding",
+"second": ""
+},
+"3172243": {
+"main": "Deals",
+"second": "Security"
+},
+"3172200": {
+"main": "Revenue",
+"second": "Models"
+},
+"3172182": {
+"main": "Agents",
+"second": "Security"
+},
+"3172181": {
+"main": "Agents",
+"second": "Launches"
+},
+"3164565": {
+"main": "Agents",
+"second": "Funding"
+},
+"3172149": {
+"main": "Agents",
+"second": "Consumer apps"
+},
+"3172103": {
+"main": "Funding",
+"second": "Agents"
+},
+"3171925": {
+"main": "Launches",
+"second": "Models"
+},
+"3171769": {
+"main": "Launches",
+"second": "Safety"
+},
+"3171681": {
+"main": "Agents",
+"second": "Deals"
+},
+"3171583": {
+"main": "Agents",
+"second": "Launches"
+},
+"3171634": {
+"main": "Funding",
+"second": ""
+},
+"3171020": {
+"main": "Deals",
+"second": "Agents"
+},
+"3171280": {
+"main": "Launches",
+"second": "Deals"
+},
+"3171437": {
+"main": "Agents",
+"second": "Launches"
+},
+"3171209": {
+"main": "Agents",
+"second": ""
+},
+"3171268": {
+"main": "Coding",
+"second": ""
+},
+"3171292": {
+"main": "Models",
+"second": ""
+},
+"3171312": {
+"main": "Launches",
+"second": "Coding"
+},
+"3171428": {
+"main": "Launches",
+"second": "Models"
+},
+"3171272": {
+"main": "Agents",
+"second": "Consumer apps"
+},
+"3171204": {
+"main": "Agents",
+"second": "Launches"
+},
+"3171208": {
+"main": "Agents",
+"second": "Launches"
+},
+"3171141": {
+"main": "Agents",
+"second": "Security"
+},
+"3170733": {
+"main": "Funding",
+"second": "Agents"
+},
+"3171132": {
+"main": "IPO",
+"second": "Safety"
+},
+"3170634": {
+"main": "Funding",
+"second": ""
+},
+"3171035": {
+"main": "Models",
+"second": "Safety"
+},
+"3170936": {
+"main": "Funding",
+"second": ""
+},
+"3170932": {
+"main": "Deals",
+"second": "Exec moves"
+},
+"3170763": {
+"main": "Agents",
+"second": "Launches"
+},
+"3170771": {
+"main": "Safety",
+"second": "Data centers"
+},
+"3170647": {
+"main": "Safety",
+"second": "Agents"
+},
+"3170644": {
+"main": "Models",
+"second": "Coding"
+},
+"3170736": {
+"main": "Agents",
+"second": ""
+},
+"3170628": {
+"main": "Safety",
+"second": ""
+},
+"3170653": {
+"main": "Launches",
+"second": "Exec moves"
+},
+"3169260": {
+"main": "Models",
+"second": "Security"
+},
+"3170298": {
+"main": "Funding",
+"second": "Models"
+},
+"3170338": {
+"main": "Funding",
+"second": ""
+},
+"3170483": {
+"main": "Funding",
+"second": ""
+},
+"3170341": {
+"main": "Exec moves",
+"second": ""
+},
+"3170334": {
+"main": "Agents",
+"second": "Launches"
+},
+"3170300": {
+"main": "Creators",
+"second": ""
+},
+"3170226": {
+"main": "Launches",
+"second": "Consumer apps"
+},
+"3170285": {
+"main": "Revenue",
+"second": ""
+},
+"3167791": {
+"main": "Agents",
+"second": "Consumer apps"
+},
+"3169081": {
+"main": "Devices",
+"second": ""
+},
+"3170030": {
+"main": "Deals",
+"second": "Data centers"
+},
+"3170070": {
+"main": "Safety",
+"second": ""
+},
+"3170007": {
+"main": "Launches",
+"second": ""
+},
+"3169815": {
+"main": "Deals",
+"second": ""
+},
+"3169917": {
+"main": "Funding",
+"second": "IPO"
+},
+"3169914": {
+"main": "Models",
+"second": "Agents"
+},
+"3169211": {
+"main": "Security",
+"second": ""
+},
+"3169728": {
+"main": "Models",
+"second": ""
+},
+"3169621": {
+"main": "Agents",
+"second": "Launches"
+},
+"3169926": {
+"main": "Agents",
+"second": "Models"
+},
+"3169293": {
+"main": "Agents",
+"second": "Security"
+},
+"3169652": {
+"main": "IPO",
+"second": "Exec moves"
+},
+"3169287": {
+"main": "Funding",
+"second": ""
+},
+"3169128": {
+"main": "Devices",
+"second": "Models"
+},
+"3169077": {
+"main": "Data centers",
+"second": ""
+},
+"3169009": {
+"main": "Devices",
+"second": "Consumer apps"
+},
+"3168895": {
+"main": "Consumer apps",
+"second": ""
+},
+"3169016": {
+"main": "Launches",
+"second": "Agents"
+},
+"3168825": {
+"main": "Agents",
+"second": "Launches"
+},
+"3168031": {
+"main": "Revenue",
+"second": ""
+},
+"3168786": {
+"main": "Agents",
+"second": "Consumer apps"
+},
+"3168743": {
+"main": "Security",
+"second": ""
+},
+"3168527": {
+"main": "Agents",
+"second": "Launches"
+},
+"3168692": {
+"main": "Devices",
+"second": "Agents"
+},
+"3168626": {
+"main": "Devices",
+"second": "Launches"
+},
+"3168463": {
+"main": "Models",
+"second": "Launches"
+},
+"3168393": {
+"main": "Funding",
+"second": ""
+},
+"3168173": {
+"main": "Agents",
+"second": "Launches"
+},
+"3168123": {
+"main": "Safety",
+"second": ""
+},
+"3168211": {
+"main": "Consumer apps",
+"second": "Models"
+},
+"3167584": {
+"main": "Consumer apps",
+"second": "Models"
+},
+"3168131": {
+"main": "Launches",
+"second": "Models"
+},
+"3167528": {
+"main": "Launches",
+"second": "Models"
+},
+"3167529": {
+"main": "Funding",
+"second": ""
+},
+"3167972": {
+"main": "Safety",
+"second": ""
+},
+"3167901": {
+"main": "Funding",
+"second": ""
+},
+"3166854": {
+"main": "Chips",
+"second": "Devices"
+},
+"3167713": {
+"main": "Models",
+"second": "Deals"
+},
+"3167633": {
+"main": "Models",
+"second": ""
+},
+"3167580": {
+"main": "Models",
+"second": ""
+},
+"3167451": {
+"main": "Models",
+"second": "Devices"
+},
+"3167216": {
+"main": "Data centers",
+"second": ""
+},
+"3167323": {
+"main": "IPO",
+"second": "Data centers"
+},
+"3167267": {
+"main": "Consumer apps",
+"second": "Agents"
+},
+"3167174": {
+"main": "Models",
+"second": ""
+},
+"3167075": {
+"main": "Launches",
+"second": "Agents"
+},
+"3167032": {
+"main": "Agents",
+"second": "Deals"
+},
+"3166970": {
+"main": "Launches",
+"second": "Coding"
+},
+"3166866": {
+"main": "Launches",
+"second": "Models"
+},
+"3166196": {
+"main": "Models",
+"second": ""
+},
+"3166716": {
+"main": "Safety",
+"second": "Policy"
+},
+"3152751": {
+"main": "Devices",
+"second": ""
+},
+"3165886": {
+"main": "Launches",
+"second": "Consumer apps"
+},
+"3166668": {
+"main": "Jobs",
+"second": ""
+},
+"3166662": {
+"main": "Safety",
+"second": "Policy"
+},
+"3166647": {
+"main": "Security",
+"second": "Models"
+},
+"3165814": {
+"main": "Safety",
+"second": ""
+},
+"3161565": {
+"main": "Models",
+"second": ""
+},
+"3166409": {
+"main": "Policy",
+"second": ""
+},
+"3166469": {
+"main": "Agents",
+"second": "Safety"
+},
+"3166504": {
+"main": "Funding",
+"second": ""
+},
+"3166494": {
+"main": "Models",
+"second": "Devices"
+},
+"3166487": {
+"main": "Safety",
+"second": ""
+},
+"3166479": {
+"main": "Deals",
+"second": "Safety"
+},
+"3165837": {
+"main": "Models",
+"second": "Coding"
+},
+"3166240": {
+"main": "Exec moves",
+"second": ""
+},
+"3166205": {
+"main": "Agents",
+"second": "Launches"
+},
+"3166249": {
+"main": "Safety",
+"second": "Exec moves"
+},
+"3166233": {
+"main": "Safety",
+"second": "Policy"
+},
+"3166149": {
+"main": "Funding",
+"second": ""
+},
+"3166065": {
+"main": "Agents",
+"second": "Launches"
+},
+"3166021": {
+"main": "Security",
+"second": ""
+},
+"3165830": {
+"main": "Funding",
+"second": "Data centers"
+},
+"3165803": {
+"main": "Safety",
+"second": "Models"
+},
+"3165541": {
+"main": "Models",
+"second": ""
+},
+"3165784": {
+"main": "Launches",
+"second": "Devices"
+},
+"3165739": {
+"main": "Agents",
+"second": "Safety"
+},
+"3165707": {
+"main": "Safety",
+"second": "Models"
+},
+"3165059": {
+"main": "Safety",
+"second": ""
+},
+"3164863": {
+"main": "Data centers",
+"second": "Models"
+},
+"3165591": {
+"main": "Security",
+"second": "Policy"
+},
+"3165543": {
+"main": "Safety",
+"second": ""
+},
+"3165579": {
+"main": "Safety",
+"second": ""
+},
+"3165515": {
+"main": "Launches",
+"second": "Models"
+},
+"3165448": {
+"main": "Chips",
+"second": ""
+},
+"3165381": {
+"main": "Agents",
+"second": ""
+},
+"3165426": {
+"main": "Data centers",
+"second": ""
+},
+"3161035": {
+"main": "Funding",
+"second": ""
+},
+"3165213": {
+"main": "Devices",
+"second": ""
+},
+"3165204": {
+"main": "Safety",
+"second": ""
+},
+"3165076": {
+"main": "Safety",
+"second": "Policy"
+},
+"3164997": {
+"main": "Devices",
+"second": ""
+},
+"3164427": {
+"main": "Safety",
+"second": ""
+},
+"3164815": {
+"main": "Agents",
+"second": "Devices"
+},
+"3164745": {
+"main": "Launches",
+"second": ""
+},
+"3164799": {
+"main": "Consumer apps",
+"second": ""
+},
+"3164755": {
+"main": "Deals",
+"second": "Chips"
+},
+"3152543": {
+"main": "Funding",
+"second": ""
+},
+"3164327": {
+"main": "Launches",
+"second": "Consumer apps"
+},
+"3164495": {
+"main": "Safety",
+"second": ""
+},
+"3164506": {
+"main": "Data centers",
+"second": ""
+},
+"3164453": {
+"main": "Agents",
+"second": "Coding"
+},
+"3164442": {
+"main": "Data centers",
+"second": ""
+},
+"3164419": {
+"main": "Safety",
+"second": ""
+},
+"3164295": {
+"main": "Launches",
+"second": "Revenue"
+},
+"3164278": {
+"main": "Safety",
+"second": "Policy"
+},
+"3164139": {
+"main": "Funding",
+"second": ""
+},
+"3163539": {
+"main": "Launches",
+"second": "Coding"
+},
+"3163310": {
+"main": "Safety",
+"second": "Funding"
+},
+"3163913": {
+"main": "Models",
+"second": "Deals"
+},
+"3164024": {
+"main": "Devices",
+"second": ""
+},
+"3163882": {
+"main": "Safety",
+"second": ""
+},
+"3163844": {
+"main": "Deals",
+"second": "Devices"
+},
+"3163062": {
+"main": "Launches",
+"second": "Consumer apps"
+},
+"3162850": {
+"main": "Launches",
+"second": "Consumer apps"
+},
+"3163598": {
+"main": "Safety",
+"second": ""
+},
+"3163060": {
+"main": "Deals",
+"second": "Agents"
+},
+"3151802": {
+"main": "Funding",
+"second": "Launches"
+},
+"3163449": {
+"main": "Safety",
+"second": ""
+},
+"3163436": {
+"main": "Policy",
+"second": "Safety"
+},
+"3163386": {
+"main": "IPO",
+"second": ""
+},
+"3163373": {
+"main": "Safety",
+"second": ""
+},
+"3163323": {
+"main": "Funding",
+"second": ""
+},
+"3163179": {
+"main": "Policy",
+"second": "Models"
+},
+"3163181": {
+"main": "Safety",
+"second": "Creators"
+},
+"3163189": {
+"main": "Revenue",
+"second": ""
+},
+"3163177": {
+"main": "Safety",
+"second": "IPO"
+},
+"3163102": {
+"main": "Exec moves",
+"second": "IPO"
+}
+}

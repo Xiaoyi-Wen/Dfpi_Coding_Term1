@@ -1,0 +1,284 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Overload Diner</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+  :root { --paper:#f4ecdc; --ink:#281c16; --line:#281c1633; --money:#6e3a20; --products:#4a8a28; --infrastructure:#de960e; --risk:#be241c; --people:#802864; }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--paper); color:var(--ink); font-family:Georgia,"Times New Roman",serif; }
+  a { color:inherit; }
+  header { display:flex; align-items:baseline; justify-content:space-between; padding:22px 40px 14px; border-bottom:4px double var(--ink); }
+  header h1 { margin:0; font-size:34px; letter-spacing:.5px; cursor:pointer; }
+  header .tag { font-size:13px; letter-spacing:2px; text-transform:uppercase; }
+  .kicker { font-size:12px; letter-spacing:2px; text-transform:uppercase; }
+  section { display:none; padding:26px 40px 60px; }
+  section.on { display:block; }
+
+  /* 首页：7 个每周汉堡 */
+  #home h2 { font-size:54px; margin:6px 0 2px; }
+  #home p.lead { max-width:680px; font-size:17px; line-height:1.5; margin:8px 0 24px; }
+  #weeks { display:grid; grid-template-columns:repeat(7,1fr); gap:6px; align-items:end; border-bottom:2px solid var(--ink); }
+  .week { text-align:center; cursor:pointer; padding:8px 2px 12px; border-radius:6px; transition:transform .15s, background .15s; }
+  .week:hover { background:#ffffff80; transform:translateY(-6px); }
+  .week img { width:100%; display:block; }
+  .week .date { font-weight:bold; font-size:18px; margin-top:4px; }
+  .week .n { font-size:12px; letter-spacing:1.5px; text-transform:uppercase; }
+  .week .top { font-size:13px; margin-top:6px; line-height:1.45; min-height:38px; }
+  .dot { display:inline-block; width:9px; height:9px; border-radius:50%; margin-right:4px; vertical-align:1px; }
+  #order { margin-top:26px; display:flex; gap:10px; align-items:center; flex-wrap:wrap; }
+  #order input { font:inherit; font-size:18px; padding:9px 12px; width:340px; border:2px solid var(--ink); background:#fffaf0; }
+  button { font:inherit; font-size:15px; letter-spacing:1px; text-transform:uppercase; padding:10px 16px; border:2px solid var(--ink); background:var(--ink); color:var(--paper); cursor:pointer; }
+  button.ghost { background:transparent; color:var(--ink); }
+  button:disabled { opacity:.4; cursor:default; }
+  #legend-key { margin-top:22px; font-size:13px; display:flex; gap:18px; flex-wrap:wrap; }
+  #status { font-size:12px; margin-top:12px; min-height:16px; }
+
+  /* 厨房：3D 汉堡 + 每层的说明 */
+  #kitchen .top-row { display:flex; justify-content:space-between; align-items:flex-end; gap:20px; flex-wrap:wrap; }
+  #kitchen h2 { font-size:44px; margin:4px 0 0; }
+  .cols { display:grid; grid-template-columns:minmax(380px,1.15fr) minmax(320px,1fr); gap:30px; margin-top:14px; }
+  #stage { position:relative; height:680px; border:2px solid var(--ink); background:radial-gradient(circle at 50% 60%, #fff8ea, #eadfc8); overflow:hidden; }
+  #stage canvas { display:block; }
+  #cooking { position:absolute; inset:0; display:none; align-items:center; justify-content:center; text-align:center; background:#f4ecdcdd; font-size:18px; padding:30px; z-index:2; }
+  #cooking.on { display:flex; }
+  #stage .tools { position:absolute; right:10px; top:10px; z-index:1; display:flex; gap:8px; }
+  #layers { list-style:none; margin:0; padding:0; border-top:2px solid var(--ink); }
+  #layers li { display:grid; grid-template-columns:16px 1fr auto; gap:10px; align-items:start; padding:9px 6px; border-bottom:1px solid var(--line); cursor:pointer; }
+  #layers li:hover, #layers li.hot { background:#ffffff90; }
+  #layers .sw { width:14px; height:14px; border-radius:50%; margin-top:5px; }
+  #layers .name { font-size:20px; font-weight:bold; }
+  #layers .kw { font-size:13px; opacity:.75; margin-top:2px; }
+  #layers .num { text-align:right; font-size:20px; font-weight:bold; white-space:nowrap; }
+  #layers .ratio { font-size:12px; font-weight:normal; letter-spacing:1px; }
+  .hint { font-size:13px; margin:10px 0 8px; }
+
+  /* 菜单页：海报 + 总结 + 新闻列表 */
+  #menu .cols { grid-template-columns:minmax(300px,520px) 1fr; }
+  #poster { width:100%; border:2px solid var(--ink); display:block; background:#eadfc8; min-height:300px; }
+  #summary { font-size:19px; line-height:1.55; border-left:6px solid var(--ink); padding:4px 0 4px 16px; margin:6px 0 22px; min-height:60px; }
+  #summary small { display:block; font-size:11px; letter-spacing:1.5px; text-transform:uppercase; margin-top:8px; opacity:.7; }
+  #articles { list-style:none; margin:0; padding:0; border-top:2px solid var(--ink); }
+  #articles li { display:grid; grid-template-columns:74px 1fr; gap:12px; padding:10px 0; border-bottom:1px solid var(--line); }
+  #articles .d { font-size:12px; letter-spacing:1px; text-transform:uppercase; padding-top:3px; }
+  #articles a { font-size:17px; font-weight:bold; text-decoration:none; }
+  #articles a:hover { text-decoration:underline; }
+  #articles p { margin:3px 0 0; font-size:14px; opacity:.8; }
+  @media (max-width:900px) { .cols, #menu .cols { grid-template-columns:1fr; } #weeks { grid-template-columns:repeat(4,1fr); } }
+</style>
+</head>
+<body>
+<header>
+  <h1 id="brand">Overload Diner</h1>
+  <div class="tag">AI news, served by the week</div>
+</header>
+
+<!-- 1. 首页 -->
+<section id="home" class="on">
+  <div class="kicker">Today's menu · 7 weeks of TechCrunch AI coverage</div>
+  <h2>Pick a week.</h2>
+  <p class="lead">Each burger is one week of AI news. Every layer is a topic: the thicker it is, the more stories; the further it sticks out, the more that week over-ordered it. Pick one and the kitchen (Blender) cooks it fresh.</p>
+  <div id="weeks"></div>
+  <div id="order">
+    <span class="kicker">or order by craving</span>
+    <input id="q" placeholder="e.g. robots, lawsuits, Nvidia…" autocomplete="off">
+    <button id="go">Cook this</button>
+  </div>
+  <div id="legend-key"></div>
+  <div id="status"></div>
+</section>
+
+<!-- 2. 厨房 -->
+<section id="kitchen">
+  <div class="top-row">
+    <div><div class="kicker" id="k-kicker"></div><h2 id="k-title"></h2></div>
+    <button class="ghost" data-go="home">← Back to menu</button>
+  </div>
+  <div class="cols">
+    <div id="stage">
+      <div class="tools"><button class="ghost" id="explode">Explode ⇕</button></div>
+      <div id="cooking"><div><div style="font-size:26px;font-weight:bold">Cooking in Blender…</div><div id="cook-msg" style="margin-top:8px"></div></div></div>
+    </div>
+    <div>
+      <div class="hint">Click a layer — in the burger or in this list — to open its menu page.</div>
+      <ul id="layers"></ul>
+    </div>
+  </div>
+</section>
+
+<!-- 3. 菜单页 -->
+<section id="menu">
+  <div class="top-row">
+    <div><div class="kicker" id="m-kicker"></div><h2 id="m-title" style="font-size:44px;margin:4px 0 0"></h2></div>
+    <button class="ghost" data-go="kitchen">← Back to the burger</button>
+  </div>
+  <div class="cols">
+    <img id="poster" alt="">
+    <div>
+      <div class="kicker">Chef's summary</div>
+      <div id="summary"></div>
+      <div class="kicker" id="m-count"></div>
+      <ul id="articles"></ul>
+    </div>
+  </div>
+</section>
+
+<script src="lib/three.min.js"></script>
+<script src="lib/OrbitControls.js"></script>
+<script src="lib/GLTFLoader.js"></script>
+<script>
+const $ = id => document.getElementById(id);
+const INGREDIENT = { money: 'patty', products: 'lettuce', infrastructure: 'cheese', risk: 'tomato', people: 'onion' };
+const GROUP_NAME = { money: 'Money', products: 'Products', infrastructure: 'Infrastructure', risk: 'Risk & rules', people: 'People' };
+const color = g => getComputedStyle(document.documentElement).getPropertyValue('--' + g).trim() || '#281c16';
+const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+let ORDER = null;                 // 当前这份订单：后端 /api/cook 返回的内容
+
+function show(id) {
+  document.querySelectorAll('section').forEach(s => s.classList.toggle('on', s.id === id));
+  scrollTo(0, 0);
+  if (id === 'kitchen' && renderer) resize();
+}
+document.querySelectorAll('[data-go]').forEach(b => b.onclick = () => show(b.dataset.go));
+$('brand').onclick = () => show('home');
+
+// ---------- 首页 ----------
+async function loadHome() {
+  $('legend-key').innerHTML = Object.keys(INGREDIENT).map(g =>
+    `<span><span class="dot" style="background:${color(g)}"></span>${INGREDIENT[g]} = ${GROUP_NAME[g]}</span>`).join('');
+  const r = await (await fetch('/api/weeks')).json();
+  $('weeks').innerHTML = r.weeks.map(w => `
+    <div class="week" data-week="${w.start}">
+      <img src="${w.icon}" alt="burger for the week of ${w.label}">
+      <div class="date">${w.label}</div>
+      <div class="n">${w.n} stories</div>
+      <div class="top">${w.top.map(t => `<span class="dot" style="background:${color(t.group)}"></span>${esc(t.topic)} ${t.count}`).join('<br>')}</div>
+    </div>`).join('');
+  document.querySelectorAll('.week').forEach(el => el.onclick = () => cook({ week: el.dataset.week }));
+  fetch('/api/status').then(r => r.json()).then(s => {
+    $('status').textContent = s.fake_blender ? 'kitchen: test mode (no MCP)' :
+      s.ok ? `kitchen open · Blender ${s.blender.version || ''} connected via MCP` : 'kitchen closed — open Blender and start the MCP add-on. ' + (s.error || '');
+  }).catch(() => {});
+}
+$('go').onclick = () => { const q = $('q').value.trim(); if (q) cook({ q }); };
+$('q').onkeydown = e => { if (e.key === 'Enter') $('go').click(); };
+
+// ---------- 3D 查看器（显示 Blender 导出的 glb）----------
+let renderer, scene, camera, controls, dish, mixer, clock, parts = [], exploded = false, hot = null;
+const ray = new THREE.Raycaster(), mouse = new THREE.Vector2();
+function resize() {
+  const el = $('stage'); camera.aspect = el.clientWidth / el.clientHeight; camera.updateProjectionMatrix(); renderer.setSize(el.clientWidth, el.clientHeight);
+}
+function initStage() {
+  const el = $('stage');
+  renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+  renderer.setPixelRatio(Math.min(2, devicePixelRatio)); renderer.outputEncoding = THREE.sRGBEncoding;
+  el.appendChild(renderer.domElement);
+  scene = new THREE.Scene();
+  camera = new THREE.PerspectiveCamera(36, 1, .1, 300);
+  controls = new THREE.OrbitControls(camera, renderer.domElement); controls.enableDamping = true;
+  controls.autoRotate = true; controls.autoRotateSpeed = .8;
+  scene.add(new THREE.HemisphereLight(0xfff4e0, 0x8a7460, 1.0));
+  const sun = new THREE.DirectionalLight(0xffffff, .9); sun.position.set(4, 9, 6); scene.add(sun);
+  clock = new THREE.Clock(); resize(); addEventListener('resize', resize);
+  // 找到鼠标下面是哪一层食材：从被点中的网格往上找，直到遇到带 topic 属性的那个物体
+  const pick = e => {
+    if (!dish) return null;
+    const b = renderer.domElement.getBoundingClientRect();
+    mouse.set((e.clientX - b.left) / b.width * 2 - 1, -(e.clientY - b.top) / b.height * 2 + 1);
+    ray.setFromCamera(mouse, camera);
+    for (const hit of ray.intersectObject(dish, true)) {
+      for (let o = hit.object; o; o = o.parent) if (o.userData && o.userData.topic) return o.userData.topic;
+    }
+    return null;
+  };
+  let downAt = null;
+  renderer.domElement.addEventListener('pointerdown', e => { downAt = [e.clientX, e.clientY]; controls.autoRotate = false; });
+  renderer.domElement.addEventListener('pointerup', e => {             // 拖动是旋转，原地点击才算选中
+    if (downAt && Math.hypot(e.clientX - downAt[0], e.clientY - downAt[1]) < 5) { const t = pick(e); if (t) openTopic(t); }
+  });
+  renderer.domElement.addEventListener('pointermove', e => {
+    const t = pick(e); if (t === hot) return; hot = t;
+    renderer.domElement.style.cursor = t ? 'pointer' : 'grab';
+    document.querySelectorAll('#layers li').forEach(li => li.classList.toggle('hot', li.dataset.topic === t));
+  });
+  (function loop() {
+    requestAnimationFrame(loop); const dt = clock.getDelta(); if (mixer) mixer.update(dt);
+    parts.forEach(p => p.position.y += ((exploded ? p.userData.k * 0.55 : 0) - p.position.y) * .12);   // 爆炸图：每层往上错开
+    controls.update(); renderer.render(scene, camera);
+  })();
+}
+$('explode').onclick = () => { exploded = !exploded; $('explode').textContent = exploded ? 'Stack ⇓' : 'Explode ⇕'; frame(); };
+function frame() {            // 根据汉堡高度（展开后更高）摆相机
+  const h = (ORDER.blender.height || 5) + (exploded ? parts.length * 0.55 : 0);
+  controls.target.set(0, h * .45, 0); const d = Math.max(9, h * 2.0); camera.position.set(d * .35, h * .55 + 3.2, d * .95);
+}
+
+// ---------- 点餐 → Blender 做汉堡 ----------
+async function cook(what) {
+  show('kitchen'); if (!renderer) initStage();
+  $('k-kicker').textContent = 'Order sent to Blender via MCP'; $('k-title').textContent = what.week ? 'Week of …' : `“${what.q}”`;
+  $('layers').innerHTML = ''; $('cooking').classList.add('on');
+  const t0 = performance.now();
+  const timer = setInterval(() => $('cook-msg').textContent = `stacking topics, slicing tomatoes… ${((performance.now() - t0) / 1000).toFixed(0)}s`, 400);
+  try {
+    const res = await (await fetch('/api/cook', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(what) })).json();
+    if (!res.ok) throw new Error(res.error);
+    const gltf = await new Promise((ok, no) => new THREE.GLTFLoader().load(res.files.glb + '?t=' + Date.now(), ok, undefined, no));
+    ORDER = res;
+    if (dish) scene.remove(dish);
+    dish = gltf.scene; scene.add(dish);
+    // 每层食材的父物体叫 layer_00_xxx；外面再套一层 Group，爆炸图移动这层 Group，不影响 Blender 做的掉落动画
+    parts = [];
+    let bunTop = null;
+    dish.traverse(o => { if (/^layer_\d+/.test(o.name)) parts.push(o); if (o.name === 'bun_top') bunTop = o; });
+    parts.sort((a, b) => a.name.localeCompare(b.name));
+    if (bunTop) parts.push(bunTop);
+    parts = parts.map((p, k) => { const g = new THREE.Group(); p.parent.add(g); g.add(p); g.userData.k = k + 1; return g; });
+    exploded = false; $('explode').textContent = 'Explode ⇕';
+    mixer = new THREE.AnimationMixer(dish);
+    gltf.animations.forEach(c => { const a = mixer.clipAction(c); a.setLoop(THREE.LoopOnce); a.clampWhenFinished = true; a.play(); });
+    controls.autoRotate = true; frame();
+    $('k-title').textContent = res.label;
+    $('k-kicker').textContent = `${res.n} stories · cooked in Blender via MCP · ${((performance.now() - t0) / 1000).toFixed(1)}s`;
+    // 右侧列表：从上到下 = 汉堡从上到下
+    $('layers').innerHTML = res.layers.slice().reverse().map(L => `
+      <li data-topic="${esc(L.topic)}">
+        <span class="sw" style="background:${color(L.group)}"></span>
+        <span><span class="name">${esc(L.topic)}</span> <span class="ratio">${INGREDIENT[L.group]}</span>
+          <div class="kw">${(L.keywords || []).map(esc).join(' · ')}</div></span>
+        <span class="num">${L.count}<div class="ratio">${L.ratio >= 1.15 ? '×' + L.ratio.toFixed(1) + ' usual' : L.ratio <= 0.85 ? '×' + L.ratio.toFixed(1) + ' usual' : 'as usual'}</div></span>
+      </li>`).join('');
+    document.querySelectorAll('#layers li').forEach(li => li.onclick = () => openTopic(li.dataset.topic));
+  } catch (e) {
+    $('k-kicker').textContent = 'Kitchen error'; $('k-title').textContent = String(e.message || e).slice(0, 200);
+  } finally { clearInterval(timer); $('cooking').classList.remove('on'); }
+}
+
+// ---------- 点食材 → 菜单页 ----------
+async function openTopic(topic) {
+  if (!ORDER) return;
+  show('menu');
+  $('m-title').textContent = topic; $('m-kicker').textContent = ORDER.label; $('m-count').textContent = '';
+  $('poster').removeAttribute('src'); $('articles').innerHTML = ''; $('summary').textContent = 'The chef is reading the stories…';
+  const qs = `stamp=${encodeURIComponent(ORDER.stamp)}&topic=${encodeURIComponent(topic)}`;
+  fetch('/api/summary?' + qs).then(r => r.json()).then(s => {          // 总结比较慢，单独请求，不挡住列表
+    if ($('m-title').textContent !== topic) return;
+    $('summary').innerHTML = s.ok ? esc(s.text) + `<small>written by a local model (${esc(s.model)}) from these stories</small>` : `<small>${esc(s.error)}</small>`;
+  });
+  const r = await (await fetch('/api/topic?' + qs)).json();
+  if (!r.ok) { $('summary').textContent = r.error; return; }
+  $('m-kicker').textContent = `${INGREDIENT[r.group]} · ${r.label}`;
+  $('m-title').style.color = color(r.group);
+  if (r.poster) $('poster').src = r.poster;
+  $('m-count').textContent = `${r.count} stories`;
+  $('articles').innerHTML = r.articles.map(a => `
+    <li><span class="d">${a.date.slice(5)}</span>
+      <span><a href="${esc(a.link)}" target="_blank" rel="noopener">${esc(a.title)}</a><p>${esc(a.excerpt)}</p></span></li>`).join('');
+}
+
+loadHome();
+</script>
+</body>
+</html>

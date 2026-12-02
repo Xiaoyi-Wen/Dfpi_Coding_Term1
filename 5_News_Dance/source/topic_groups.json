@@ -1,0 +1,31 @@
+{
+ "_note": "小话题 → 5 个大类（来自 3_News_Kitchen/recipes.py 的 GROUP 和 ORDER）。每个大类在新项目里是一个声部。",
+ "groups": [
+  "money",
+  "products",
+  "infrastructure",
+  "risk",
+  "people"
+ ],
+ "topic_to_group": {
+  "Funding": "money",
+  "IPO": "money",
+  "Deals": "money",
+  "Revenue": "money",
+  "Models": "products",
+  "Launches": "products",
+  "Agents": "products",
+  "Coding": "products",
+  "Devices": "products",
+  "Consumer apps": "products",
+  "Chips": "infrastructure",
+  "Data centers": "infrastructure",
+  "Safety": "risk",
+  "Policy": "risk",
+  "Security": "risk",
+  "China": "risk",
+  "Jobs": "people",
+  "Exec moves": "people",
+  "Creators": "people"
+ }
+}

@@ -1,0 +1,13 @@
+# Python 缓存（运行或检查代码时自动生成，删了也会再生成）
+__pycache__/
+*.pyc
+
+# 新闻正文和首页图：TechCrunch 的版权内容，只在本地分析
+data/
+
+# 每次做菜的结果（glb、渲染图、截图），想展示的话挑一两张单独放
+blender_out/
+
+# 系统自动生成的文件
+.DS_Store
+.ipynb_checkpoints/

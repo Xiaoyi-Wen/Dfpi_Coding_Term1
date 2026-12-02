@@ -1,0 +1,65 @@
+# ============================================================
+# Dfpi_Coding 根目录 .gitignore
+# 子文件夹里已有的 .gitignore（3_News_Kitchen、5_News_Dance）继续生效
+# ============================================================
+
+# ---------- 系统 / 编辑器 ----------
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+
+# ---------- Python ----------
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+*.egg-info/
+
+# ---------- Jupyter ----------
+.ipynb_checkpoints/
+
+# ---------- 密钥 / 本地配置 ----------
+.env
+.env.*
+*.pem
+*.key
+
+# ---------- 第三方仓库（自带 .git，用时重新克隆） ----------
+# https://projects.blender.org/lab/blender_mcp
+tools/blender_mcp/
+
+# ---------- 模型权重（可从官方重新下载） ----------
+*.pt
+*.pth
+*.bin
+*.safetensors
+*.onnx
+*.ckpt
+2_Data_Analysis/mobileclip2_b.ts
+2_Data_Analysis/workshop2_data/checkpoints/
+
+# ---------- 数据集 / 缓存 / 生成产物 ----------
+# SMPL 模型：许可证禁止再分发；AIST++：可重新下载
+5_News_Dance/raw/
+# 每次生成的演出（blend / mp4 / wav）
+5_News_Dance/web/shows/
+# Blender 导出的 glb
+3_News_Kitchen/blender_out/
+*.blend
+*.blend1
+*.zip
+
+# ---------- 版权内容（抓取的新闻正文 / 图片） ----------
+5_News_Dance/source/articles.jsonl
+1_Scraping_Dataset/images/
+2_Data_Analysis/workshop2_data/*/images/
+
+# ---------- 临时备份 ----------
+2_Data_Analysis/.met_backup_before_fix.ipynb
+
+# ---------- 课程资料（不放进仓库） ----------
+Workshops/
+
+# ---------- 本地工作说明 ----------
+CLAUDE.local.md

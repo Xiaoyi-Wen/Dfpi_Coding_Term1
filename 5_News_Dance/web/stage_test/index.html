@@ -1,0 +1,180 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><title>News Ball · stage test</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<style>
+html,body{margin:0;height:100%;background:#0b0b0e;color:#e8e6e1;font-family:Georgia,serif;overflow:hidden}
+#c{position:fixed;inset:0}
+#start{position:fixed;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;background:rgba(8,8,10,.86);z-index:5;cursor:pointer}
+#start h1{font-size:54px;letter-spacing:.08em;margin:0}
+#start p{opacity:.7;margin:.6em 0 0;font-style:italic}
+#start button{margin-top:28px;font:inherit;font-size:18px;padding:10px 28px;background:#e8e6e1;color:#111;border:0;cursor:pointer}
+#hud{position:fixed;left:22px;bottom:16px;font-size:11.5px;line-height:1.45;z-index:2;max-width:620px;white-space:nowrap;overflow:hidden}#hud div{text-overflow:ellipsis;overflow:hidden}
+#hud .on{opacity:1}#hud .off{opacity:.28}
+#hud span.sw{display:inline-block;width:9px;height:9px;margin-right:6px;vertical-align:middle}
+#bar{position:fixed;right:22px;top:20px;display:flex;gap:4px;z-index:2}
+#bar i{width:12px;height:12px;background:#333}#bar i.now{background:#e07a5f}
+#phase{position:fixed;left:22px;top:18px;font-size:13px;opacity:.75;z-index:2}
+</style></head><body>
+<canvas id="c"></canvas>
+<div id="phase"></div><div id="bar"></div><div id="hud"></div>
+<div id="start"><h1>NEWS BALL</h1><p>stage test · a cast chosen from the news</p><button>Start the show</button></div>
+<script type="importmap">{"imports":{"three":"../three.module.min.js"}}</script>
+<script type="module">
+import * as THREE from "three";
+const D = await (await fetch("./stage_data.json")).json();
+const BAR = D.bar_seconds, STEPS = D.steps, FR = D.frames, FPS = D.fps;
+const N = D.dancers.length;
+const ENTER_BARS = 2, TUTTI_BARS = 8;                      // 每人上台后先独自/逐渐加入 2 小节；全员合跳 8 小节；之后每小节退场一人
+const enterBar = i => i * ENTER_BARS;
+const exitBar  = i => N * ENTER_BARS + TUTTI_BARS + i;
+const TOTAL_BARS = exitBar(N - 1) + 2;
+
+// ---------- 场景 ----------
+const renderer = new THREE.WebGLRenderer({canvas: document.getElementById("c"), antialias: true});
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+renderer.shadowMap.enabled = true;
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x0b0b0e);
+scene.fog = new THREE.Fog(0x0b0b0e, 18, 34);
+const camera = new THREE.PerspectiveCamera(38, 1, 0.1, 100);
+function resize(){ renderer.setSize(innerWidth, innerHeight); camera.aspect = innerWidth/innerHeight; camera.updateProjectionMatrix(); }
+addEventListener("resize", resize); resize();
+scene.add(new THREE.AmbientLight(0xffffff, 0.16));
+scene.add(new THREE.HemisphereLight(0x8899bb, 0x111111, 0.25));
+const floor = new THREE.Mesh(new THREE.PlaneGeometry(40, 40), new THREE.MeshStandardMaterial({color: 0x17161a, roughness: 0.85}));
+floor.rotation.x = -Math.PI/2; floor.receiveShadow = true; scene.add(floor);
+
+// ---------- SMPL 人体：一个带 24 根骨头的蒙皮网格 ----------
+const M = D.model;
+const J = []; for (let i = 0; i < 24; i++) J.push(new THREE.Vector3(M.joints[3*i], M.joints[3*i+1], M.joints[3*i+2]));
+function makeBody(colors){
+  const g = new THREE.BufferGeometry();
+  g.setAttribute("position", new THREE.Float32BufferAttribute(M.vertices, 3));
+  g.setIndex(M.faces);
+  g.setAttribute("skinIndex", new THREE.Uint16BufferAttribute(M.skinIndex, 4));
+  g.setAttribute("skinWeight", new THREE.Float32BufferAttribute(M.skinWeight, 4));
+  const cols = new Float32Array(M.part.length * 3), pc = [1,0,2,3].map(k => new THREE.Color(colors[k] || "#bbbbbb"));
+  // 服装分区 → 配图颜色：0 下身躯干=第2色 1 上身和头=第1色(最多) 2 手臂=第3色 3 腿=第4色
+  M.part.forEach((p, v) => { const c = pc[p]; cols[3*v] = c.r; cols[3*v+1] = c.g; cols[3*v+2] = c.b; });
+  g.setAttribute("color", new THREE.BufferAttribute(cols, 3));
+  g.computeVertexNormals();
+  const bones = [];
+  for (let i = 0; i < 24; i++){
+    const b = new THREE.Bone(); const p = M.parents[i];
+    b.position.copy(p < 0 ? J[i] : J[i].clone().sub(J[p]));
+    if (p >= 0) bones[p].add(b);
+    bones.push(b);
+  }
+  const mesh = new THREE.SkinnedMesh(g, new THREE.MeshStandardMaterial({vertexColors: true, roughness: 0.55, metalness: 0.05}));
+  mesh.add(bones[0]); mesh.bind(new THREE.Skeleton(bones));
+  mesh.castShadow = true; mesh.frustumCulled = false;
+  return {mesh, bones};
+}
+
+// ---------- 每位舞者 ----------
+const STAGE_W = 11, STAGE_D = 7;
+const ax = new THREE.Vector3(), tmpQ = new THREE.Quaternion();
+const dancers = D.dancers.map((d, i) => {
+  const {mesh, bones} = makeBody(d.colors);
+  const holder = new THREE.Group(); holder.add(mesh); scene.add(holder);
+  holder.rotation.y = -d.angle_deg * Math.PI / 180;           // 和匹配时同一个观看角度
+  // 地面上的笔迹：舞者的行走路线，放大到整个舞台（宽 STAGE_W、深 STAGE_D）。
+  // 形状不变形：笔迹如果是竖长的，就先转 90°，让它的长边沿着舞台的宽边；再等比放大到刚好碰到舞台边缘
+  let g = d.glyph.map(p => [p[0], p[1]]);
+  const ext = a => Math.max(...g.map(p => p[a])) - Math.min(...g.map(p => p[a]));
+  if (ext(1) > ext(0)) g = g.map(([x, y]) => [y, -x]);
+  const bx = (Math.max(...g.map(p => p[0])) + Math.min(...g.map(p => p[0]))) / 2, by = (Math.max(...g.map(p => p[1])) + Math.min(...g.map(p => p[1]))) / 2;
+  const s = Math.min(STAGE_W / Math.max(ext(0), 1e-6), STAGE_D / Math.max(ext(1), 1e-6));
+  const pts = g.map(([x, y]) => new THREE.Vector3((x - bx) * s, 0.01 + i * 0.002, -(y - by) * s));
+  const cum = [0]; for (let k = 1; k < pts.length; k++) cum.push(cum[k-1] + pts[k].distanceTo(pts[k-1]));
+  const lineMat = new THREE.LineBasicMaterial({color: new THREE.Color(d.colors[0]), transparent: true, opacity: 0.0});
+  scene.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts), lineMat));
+  // 追光
+  const spot = new THREE.SpotLight(0xfff3e0, 0, 14, 0.22, 0.6, 1.2);
+  spot.position.set(0, 8, 2.5); spot.castShadow = true; spot.shadow.mapSize.set(512, 512);
+  scene.add(spot); scene.add(spot.target);
+  const tr = d.trans; let mx = 0, mz = 0;
+  for (let f = 0; f < FR; f++){ mx += tr[3*f]; mz += tr[3*f+2]; } mx /= FR; mz /= FR;
+  // 这场演出里每个话题有几篇 → 该话题一小节敲几下（和每天的音乐同一条规则）
+  return {d, i, mesh, bones, holder, pts, cum, lineMat, spot, mx, mz};
+});
+function pathAt(dc, u){                                      // 笔迹上走过比例 u 的那个点
+  const L = dc.cum[dc.cum.length-1] * Math.min(Math.max(u, 0), 1);
+  let k = 1; while (k < dc.cum.length - 1 && dc.cum[k] < L) k++;
+  const a = dc.pts[k-1], b = dc.pts[k], s = (L - dc.cum[k-1]) / Math.max(dc.cum[k] - dc.cum[k-1], 1e-6);
+  return a.clone().lerp(b, Math.min(Math.max(s, 0), 1));
+}
+function spread(k){ const s = new Set(); for (let i = 0; i < Math.min(k, STEPS); i++) s.add(Math.floor(i*STEPS/k)); return [...s]; }
+function activeAt(bar){ return dancers.filter(dc => bar >= enterBar(dc.i) && bar < exitBar(dc.i)); }
+function patternAt(bar){                                     // 这一小节：每个在台上的话题敲哪几格
+  const count = {}; activeAt(bar).forEach(dc => count[dc.d.topic] = (count[dc.d.topic] || 0) + 1);
+  const pat = {}; for (const t in count) pat[t] = spread(count[t]); return pat;
+}
+
+// ---------- 声音（punch 音色，和 3c_rhythm.py 一样：锯齿波 + 起音 30 毫秒内从 3 倍音高滑落）----------
+let actx, t0 = null, nextBar = 0;
+const freqOf = {}; D.dancers.forEach(d => freqOf[d.topic] = d.freq);
+function hit(f, when){
+  const o = actx.createOscillator(), g = actx.createGain(), lp = actx.createBiquadFilter();
+  o.type = "sawtooth"; o.frequency.setValueAtTime(f*3, when); o.frequency.exponentialRampToValueAtTime(f, when + 0.03);
+  lp.type = "lowpass"; lp.frequency.setValueAtTime(Math.min(9000, f*12), when); lp.frequency.exponentialRampToValueAtTime(Math.max(f*2, 200), when + 0.3);
+  g.gain.setValueAtTime(0.0001, when); g.gain.exponentialRampToValueAtTime(0.22, when + 0.003); g.gain.exponentialRampToValueAtTime(0.0001, when + 0.6);
+  o.connect(lp).connect(g).connect(master); o.start(when); o.stop(when + 0.65);
+}
+let master;
+function schedule(){
+  while (t0 !== null && t0 + nextBar*BAR < actx.currentTime + 0.4 && nextBar < TOTAL_BARS){
+    const pat = patternAt(nextBar);
+    for (const t in pat) pat[t].forEach(s => hit(freqOf[t], t0 + nextBar*BAR + s*BAR/STEPS));
+    nextBar++;
+  }
+}
+
+// ---------- 画面 ----------
+const barEl = document.getElementById("bar"); for (let s = 0; s < STEPS; s++) barEl.appendChild(document.createElement("i"));
+const hud = document.getElementById("hud"), phaseEl = document.getElementById("phase");
+hud.innerHTML = D.dancers.map((d, i) => `<div id="h${i}" class="off"><span class="sw" style="background:${d.colors[0]}"></span>${String(i+1).padStart(2,"0")} · ${d.date} · <b>${d.topic}</b> (${d.note}) · ${d.genre} — ${d.title}</div>`).join("");
+function frame(){
+  requestAnimationFrame(frame);
+  const t = t0 === null ? 0 : actx.currentTime - t0;
+  const bar = Math.floor(t / BAR), inBar = (t % BAR) / BAR, step = Math.floor(inBar * STEPS);
+  [...barEl.children].forEach((e, s) => e.className = s === step && t0 !== null ? "now" : "");
+  const pat = patternAt(bar);
+  phaseEl.textContent = t0 === null ? "" : bar >= TOTAL_BARS ? "curtain" :
+    bar < N*ENTER_BARS ? `bar ${bar+1} · entrances (by publication date)` : bar < exitBar(0) ? `bar ${bar+1} · everyone` : `bar ${bar+1} · exits`;
+  dancers.forEach(dc => {
+    const on = t0 !== null && bar >= enterBar(dc.i) && bar < exitBar(dc.i);
+    dc.holder.visible = on;
+    document.getElementById("h"+dc.i).className = on ? "on" : "off";
+    const f = Math.min(FR-1, Math.floor(inBar * FR));            // 每小节从头循环这一小节的动作
+    const P = dc.d.poses, tr = dc.d.trans;
+    for (let j = 0; j < 24; j++){
+      ax.set(P[f*72+3*j], P[f*72+3*j+1], P[f*72+3*j+2]); const ang = ax.length();
+      if (ang < 1e-8) dc.bones[j].quaternion.identity(); else dc.bones[j].quaternion.setFromAxisAngle(ax.multiplyScalar(1/ang), ang);
+    }
+    dc.bones[0].position.set(J[0].x + tr[3*f] - dc.mx, J[0].y + tr[3*f+1] - dc.d.floor, J[0].z + tr[3*f+2] - dc.mz);
+    // 走位：从上台到退场，沿笔迹从起点走到终点
+    const u = (t/BAR - enterBar(dc.i)) / (exitBar(dc.i) - enterBar(dc.i));
+    const p = pathAt(dc, u); dc.holder.position.set(p.x, 0, p.z);
+    dc.lineMat.opacity = on ? 0.85 : (t0 !== null && bar >= exitBar(dc.i) ? 0.18 : 0);
+    // 追光：自己话题这一小节的敲击 → 灯闪一下再衰减
+    let env = 0;
+    if (on && pat[dc.d.topic]) for (const s of pat[dc.d.topic]){ const dt = t - (bar*BAR + s*BAR/STEPS); if (dt >= 0) env = Math.max(env, Math.exp(-dt/0.18)); }
+    dc.spot.intensity = on ? 18 + 260 * env : 0;
+    dc.spot.position.set(p.x, 8, p.z + 2.5); dc.spot.target.position.set(p.x, 0.9, p.z);
+    dc.spot.color.set(dc.d.colors[0]).lerp(new THREE.Color(0xffffff), 0.65);
+  });
+  const ang = Math.sin(t * 0.07) * 0.35;
+  camera.position.set(Math.sin(ang) * 14, 6.5, Math.cos(ang) * 14 + 1); camera.lookAt(0, 0.4, -0.5);
+  schedule();
+  renderer.render(scene, camera);
+}
+frame();
+document.getElementById("start").addEventListener("click", () => {
+  actx = new (window.AudioContext || window.webkitAudioContext)();
+  master = actx.createGain(); master.gain.value = 0.8;
+  const comp = actx.createDynamicsCompressor(); master.connect(comp).connect(actx.destination);
+  t0 = actx.currentTime + 0.3; nextBar = 0;
+  document.getElementById("start").style.display = "none";
+});
+</script></body></html>

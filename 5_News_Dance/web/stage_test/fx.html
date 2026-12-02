@@ -1,0 +1,136 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><title>News Ball · lighting test</title>
+<style>html,body{margin:0;background:#000;overflow:hidden}canvas{display:block}
+#lab{position:fixed;left:20px;top:16px;color:#ddd;font:13px Georgia,serif;z-index:2;letter-spacing:.03em}</style></head>
+<body><div id="lab"></div>
+<script type="importmap">{"imports":{"three":"../three.module.min.js"}}</script>
+<script type="module">
+import * as THREE from "three";
+const D = await (await fetch("./stage_data_fx.json")).json();
+const BAR = D.bar_seconds, STEPS = 16, FR = D.frames, N = D.dancers.length;
+const ENTER = 2, TUTTI = 8;
+const enterBar = i => i*ENTER, exitBar = i => N*ENTER + TUTTI + i, TOTAL = exitBar(N-1) + 2;
+window.TOTAL_SECONDS = TOTAL * BAR;
+
+const W = 1280, H = 720;
+const R = new THREE.WebGLRenderer({antialias: true, preserveDrawingBuffer: true}); R.setSize(W, H); R.shadowMap.enabled = true;
+document.body.appendChild(R.domElement);
+const scene = new THREE.Scene(); const BG = new THREE.Color(0x060608); scene.background = BG.clone(); scene.fog = new THREE.Fog(0x060608, 20, 40);
+const cam = new THREE.PerspectiveCamera(36, W/H, .1, 100);
+const amb = new THREE.AmbientLight(0xffffff, .12); scene.add(amb);
+const hemi = new THREE.HemisphereLight(0x8899bb, 0x111111, .2); scene.add(hemi);
+const key = new THREE.DirectionalLight(0xffffff, .25); key.position.set(3, 10, 6); key.castShadow = true; key.shadow.mapSize.set(2048, 2048);
+Object.assign(key.shadow.camera, {left: -9, right: 9, top: 9, bottom: -9}); scene.add(key);
+const floor = new THREE.Mesh(new THREE.PlaneGeometry(60, 60), new THREE.MeshStandardMaterial({color: 0x141317, roughness: .7, metalness: .2}));
+floor.rotation.x = -Math.PI/2; floor.receiveShadow = true; scene.add(floor);
+const vivid = c => { const col = new THREE.Color(c), hsl = {}; col.getHSL(hsl); return new THREE.Color().setHSL(hsl.h, Math.max(hsl.s, .75), Math.min(Math.max(hsl.l, .5), .62)); };
+
+// ---------- SMPL ----------
+const M = D.model, J = []; for (let i = 0; i < 24; i++) J.push(new THREE.Vector3(M.joints[3*i], M.joints[3*i+1], M.joints[3*i+2]));
+function makeBody(colors){
+  const g = new THREE.BufferGeometry(); g.setAttribute("position", new THREE.Float32BufferAttribute(M.vertices, 3)); g.setIndex(M.faces);
+  g.setAttribute("skinIndex", new THREE.Uint16BufferAttribute(M.skinIndex, 4)); g.setAttribute("skinWeight", new THREE.Float32BufferAttribute(M.skinWeight, 4));
+  const cols = new Float32Array(M.part.length*3), pc = [1, 0, 2, 3].map(k => new THREE.Color(colors[k] || "#bbb"));
+  M.part.forEach((p, v) => { const c = pc[p]; cols[3*v] = c.r; cols[3*v+1] = c.g; cols[3*v+2] = c.b; });
+  g.setAttribute("color", new THREE.BufferAttribute(cols, 3)); g.computeVertexNormals();
+  const bones = []; for (let i = 0; i < 24; i++){ const b = new THREE.Bone(), p = M.parents[i]; b.position.copy(p < 0 ? J[i] : J[i].clone().sub(J[p])); if (p >= 0) bones[p].add(b); bones.push(b); }
+  const mesh = new THREE.SkinnedMesh(g, new THREE.MeshStandardMaterial({vertexColors: true, roughness: .5, metalness: .05}));
+  mesh.add(bones[0]); mesh.bind(new THREE.Skeleton(bones)); mesh.castShadow = true; mesh.frustumCulled = false; return {mesh, bones};
+}
+
+// ---------- ① 地面总谱：16 列（一小节的 16 拍）× 每个话题一行 ----------
+const topicsOnStage = [...new Set(D.dancers.map(d => d.topic))].sort((a, b) => D.dancers.find(d => d.topic === a).freq - D.dancers.find(d => d.topic === b).freq);
+const ROWS = topicsOnStage.length, TW = 11.2/STEPS, TD = 6.4/ROWS;
+const tileGeo = new THREE.PlaneGeometry(TW*.9, TD*.9), tiles = [];
+for (let r = 0; r < ROWS; r++) for (let s = 0; s < STEPS; s++){
+  const mat = new THREE.MeshBasicMaterial({color: 0x000000, transparent: true, opacity: 1, blending: THREE.AdditiveBlending, depthWrite: false});
+  const t = new THREE.Mesh(tileGeo, mat); t.rotation.x = -Math.PI/2; t.position.set(-5.6 + TW*(s + .5), .004, 3.2 - TD*(r + .5)); scene.add(t);
+  tiles.push({t, r, s, mat});
+}
+const topicColor = {}; D.dancers.forEach(d => { if (!topicColor[d.topic]) topicColor[d.topic] = vivid(d.colors[0]); });
+
+// ---------- dancers ----------
+const STW = 11, STD = 7;
+const ds = D.dancers.map((d, i) => {
+  const {mesh, bones} = makeBody(d.colors); const holder = new THREE.Group(); holder.add(mesh); scene.add(holder); holder.rotation.y = -d.angle_deg*Math.PI/180;
+  let g = d.glyph.map(p => [p[0], p[1]]); const ext = a => Math.max(...g.map(p => p[a])) - Math.min(...g.map(p => p[a]));
+  if (ext(1) > ext(0)) g = g.map(([x, y]) => [y, -x]);
+  const bx = (Math.max(...g.map(p => p[0])) + Math.min(...g.map(p => p[0])))/2, by = (Math.max(...g.map(p => p[1])) + Math.min(...g.map(p => p[1])))/2;
+  const s = Math.min(STW/Math.max(ext(0), 1e-6), STD/Math.max(ext(1), 1e-6));
+  const pts = g.map(([x, y]) => new THREE.Vector3((x - bx)*s, .012 + i*.002, -(y - by)*s));
+  const cum = [0]; for (let k = 1; k < pts.length; k++) cum.push(cum[k-1] + pts[k].distanceTo(pts[k-1]));
+  const col = vivid(d.colors[0]);
+  const lm = new THREE.LineBasicMaterial({color: col, transparent: true, opacity: 0}); scene.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts), lm));
+  const spot = new THREE.SpotLight(col.clone().lerp(new THREE.Color(0xffffff), .5), 0, 20, .2, .5, 1.1); scene.add(spot); scene.add(spot.target);
+  // ③ 看得见的光束：一个半透明的圆锥，从灯打向舞者「接下来要走到」的位置
+  const beam = new THREE.Mesh(new THREE.CylinderGeometry(.05, .9, 1, 32, 1, true), new THREE.MeshBasicMaterial({color: col, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide}));
+  scene.add(beam);
+  let mx = 0, mz = 0; for (let f = 0; f < FR; f++){ mx += d.trans[3*f]; mz += d.trans[3*f+2]; } mx /= FR; mz /= FR;
+  return {d, i, bones, holder, pts, cum, lm, spot, beam, col, mx, mz};
+});
+const pathAt = (dc, u) => { const L = dc.cum[dc.cum.length-1]*Math.min(Math.max(u, 0), 1); let k = 1; while (k < dc.cum.length-1 && dc.cum[k] < L) k++;
+  const s = (L - dc.cum[k-1])/Math.max(dc.cum[k] - dc.cum[k-1], 1e-6); return dc.pts[k-1].clone().lerp(dc.pts[k], Math.min(Math.max(s, 0), 1)); };
+const spread = k => { const s = new Set(); for (let i = 0; i < Math.min(k, STEPS); i++) s.add(Math.floor(i*STEPS/k)); return [...s]; };
+const onAt = b => ds.filter(dc => b >= enterBar(dc.i) && b < exitBar(dc.i));
+const patternAt = b => { const c = {}; onAt(b).forEach(dc => c[dc.d.topic] = (c[dc.d.topic] || 0) + 1); const p = {}; for (const t in c) p[t] = spread(c[t]); return p; };
+window.PATTERNS = Array.from({length: TOTAL}, (_, b) => patternAt(b));            // 给离线合成声音用
+window.FREQ = Object.fromEntries(D.dancers.map(d => [d.topic, d.freq]));
+const ax = new THREE.Vector3(), q1 = new THREE.Quaternion(), q2 = new THREE.Quaternion();
+const lastHit = (topic, t, b, p) => { let dt = 1e9; for (const bb of [b, b-1]) { const pp = bb === b ? p : patternAt(bb); if (pp[topic]) for (const s of pp[topic]){ const d = t - (bb*BAR + s*BAR/STEPS); if (d >= 0) dt = Math.min(dt, d); } } return dt; };
+const lab = document.getElementById("lab");
+
+window.renderAt = function(t){
+  const b = Math.floor(t/BAR), inBar = (t % BAR)/BAR, stepF = inBar*STEPS, step = Math.floor(stepF), p = patternAt(b), on = onAt(b);
+  const phase = b < N*ENTER ? "entrances" : b < exitBar(0) ? "everyone" : b < TOTAL - 2 ? "exits" : "curtain";
+  lab.textContent = `bar ${b+1} · ${phase}`;
+  const entering0 = ds.some(dc => b === enterBar(dc.i) && b < N*ENTER);
+  // dancers
+  ds.forEach(dc => {
+    const vis = b >= enterBar(dc.i) && b < exitBar(dc.i); dc.holder.visible = vis;
+    const fpos = inBar*(FR - 1), f0 = Math.floor(fpos), f1 = Math.min(FR-1, f0+1), w = fpos - f0, P = dc.d.poses, tr = dc.d.trans;
+    for (let j = 0; j < 24; j++){
+      for (const [f, q] of [[f0, q1], [f1, q2]]){ ax.set(P[f*72+3*j], P[f*72+3*j+1], P[f*72+3*j+2]); const a = ax.length(); a < 1e-8 ? q.identity() : q.setFromAxisAngle(ax.multiplyScalar(1/a), a); }
+      dc.bones[j].quaternion.slerpQuaternions(q1, q2, w);
+    }
+    const T = k => tr[3*f0+k]*(1-w) + tr[3*f1+k]*w;
+    dc.bones[0].position.set(J[0].x + T(0) - dc.mx, J[0].y + T(1) - dc.d.floor, J[0].z + T(2) - dc.mz);
+    const u = (t/BAR - enterBar(dc.i))/(exitBar(dc.i) - enterBar(dc.i)), pos = pathAt(dc, u), ahead = pathAt(dc, u + .06);
+    dc.holder.position.set(pos.x, 0, pos.z); dc.pos = pos;
+    dc.lm.opacity = vis ? .9 : (b >= exitBar(dc.i) ? .15 : 0);
+    const env = vis ? Math.exp(-lastHit(dc.d.topic, t, b, p)/.16) : 0;
+    dc.spot.intensity = vis ? 25 + 190*env : 0; dc.spot.position.set(pos.x*.4, 9, pos.z*.4 + 4); dc.spot.target.position.set(ahead.x, .9, ahead.z);
+    // ③ beam from the lamp to the point a little ahead on the dancer's path
+    const from = dc.spot.position, to = new THREE.Vector3(ahead.x, 0, ahead.z), dir = to.clone().sub(from), len = dir.length();
+    dc.beam.position.copy(from.clone().add(dir.clone().multiplyScalar(.5))); dc.beam.scale.set(1, len, 1);
+    dc.beam.quaternion.setFromUnitVectors(new THREE.Vector3(0, -1, 0), dir.normalize());
+    dc.beam.material.opacity = vis ? (entering0 ? .02 : .04) + (entering0 ? .05 : .13)*env : 0;
+  });
+  // ① floor score: playhead column + hits in the topic's colour
+  tiles.forEach(o => {
+    const topic = topicsOnStage[o.r], hitsHere = p[topic] && p[topic].includes(o.s);
+    let c = new THREE.Color(0x000000);
+    if (p[topic]) c.setRGB(.035, .035, .04);                                  // 这个话题在台上：整行微亮
+    if (o.s === step) c.add(new THREE.Color(.06, .06, .07));                  // 播放头
+    if (hitsHere){ const dt = t - (b*BAR + o.s*BAR/STEPS); const e = dt >= 0 ? Math.exp(-dt/.35) : 0; c.add(topicColor[topic].clone().multiplyScalar(.25 + .9*e)); }
+    o.mat.color.copy(c);
+  });
+  // ② downbeat flash: step 1 of every bar, brighter when more dancers are on stage
+  const dbt = t - b*BAR, flash = on.length ? Math.exp(-dbt/.12) * (on.length/N) : 0;
+  amb.intensity = .12 + .8*flash; hemi.intensity = .2 + .5*flash;
+  // ⑤ tutti colour wash: background takes the mix of costume colours of everyone on stage, pulsing with the bar
+  const tut = b >= N*ENTER && b < exitBar(0);
+  // 背景颜色 = 最近一次敲响的那个话题的颜色（每一拍换成正在响的那位舞者的颜色），随敲击衰减
+  let mix = new THREE.Color(0, 0, 0), best = 1e9;
+  for (const tp in p){ const d = lastHit(tp, t, b, p); if (d < best){ best = d; mix = topicColor[tp].clone(); } }
+  const wash = tut ? .10 + .22*Math.exp(-best/.3) : 0;
+  scene.background.copy(BG).lerp(mix, wash); scene.fog.color.copy(scene.background);
+  scene.background.add(new THREE.Color(1, 1, 1).multiplyScalar(.06*flash)); 
+  // ④ camera: the bar a dancer enters → close-up on that dancer; otherwise wide, slowly orbiting
+  const entering = ds.find(dc => b === enterBar(dc.i) && b < N*ENTER);
+  if (entering){ const P0 = entering.pos; cam.position.set(P0.x + 2.4, 1.6, P0.z + 3.6); cam.lookAt(P0.x, 1.0, P0.z); cam.fov = 34; }
+  else { const a = Math.sin(t*.08)*.4, rad = tut ? 13 : 15; cam.position.set(Math.sin(a)*rad, tut ? 5.2 : 6.5, Math.cos(a)*rad + 1); cam.lookAt(0, .5, -.4); cam.fov = 38; }
+  cam.updateProjectionMatrix();
+  R.render(scene, cam);
+};
+window.READY = true;
+</script></body></html>

@@ -1,0 +1,4 @@
+image_id,mask_index,pixel_area,area_fraction,mask_path
+met_37269,0,6837,0.031185856208434823,workshop2_data/met_dance/outputs/sam_masks/met_37269_auto_000.png
+met_37269,1,5709,0.02604066887435343,workshop2_data/met_dance/outputs/sam_masks/met_37269_auto_001.png
+met_37269,2,1126,0.005136064661503234,workshop2_data/met_dance/outputs/sam_masks/met_37269_auto_002.png

@@ -1,0 +1,470 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<title>News Ball</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@400;500;600;800;900&family=JetBrains+Mono:wght@400;500;700&display=swap" rel="stylesheet">
+<style>
+:root{--bg:#ffffff;--ink:#0a0a0a;--mute:#7a7a7a;--line:#0a0a0a;--soft:#e6e6e6;--accent:#0a0a0a}
+*{box-sizing:border-box}
+html,body{margin:0;background:var(--bg);color:var(--ink);font-family:"Inter Tight",Helvetica,Arial,sans-serif}
+a{color:inherit}
+.mono{font-family:"JetBrains Mono",monospace;font-size:11px;letter-spacing:.04em;text-transform:uppercase}
+#ticker{background:var(--ink);color:#fff;overflow:hidden;white-space:nowrap;height:28px;line-height:28px}
+#ticker span{display:inline-block;padding-left:100%;animation:tick 240s linear infinite;font-family:"JetBrains Mono",monospace;font-size:11.5px;letter-spacing:.03em}
+#ticker b{color:#9a9a9a;font-weight:400;margin:0 14px}
+@keyframes tick{to{transform:translateX(-100%)}}
+header{padding:18px 40px 0}
+.masthead{display:grid;grid-template-columns:1fr auto;align-items:end;gap:24px;border-bottom:6px solid var(--ink);padding-bottom:10px}
+h1{font-weight:900;font-size:112px;line-height:.82;margin:0;letter-spacing:-.045em;text-transform:uppercase}
+.dek{max-width:440px;font-size:14px;line-height:1.4;color:#222;text-align:right}
+.dek b{font-weight:800}
+.strap{display:flex;justify-content:space-between;border-bottom:1px solid var(--ink);padding:7px 0}
+main{padding:0 40px 140px}
+section{border-bottom:1px solid var(--ink);padding:18px 0}
+.sechead{display:flex;justify-content:space-between;align-items:baseline;margin-bottom:10px}
+.sechead h2{font-size:13px;font-weight:800;margin:0;text-transform:uppercase;letter-spacing:.06em;font-family:"JetBrains Mono",monospace}
+#scoreWrap{position:relative}
+#score{width:100%;height:340px;display:block;cursor:crosshair}
+.hint{color:var(--mute)}
+#searchRow{display:flex;gap:14px;align-items:center;flex-wrap:wrap}
+#q{flex:1;min-width:260px;font:inherit;font-size:30px;font-weight:600;letter-spacing:-.02em;padding:6px 0;border:0;border-bottom:3px solid var(--ink);background:transparent;outline:none}
+#q::placeholder{color:#bdbdbd}
+.pill{border:1px solid var(--ink);padding:5px 10px;border-radius:0;cursor:pointer;background:transparent;font-family:"JetBrains Mono",monospace;font-size:11px;text-transform:uppercase;letter-spacing:.04em;color:inherit}
+.pill:hover{background:var(--ink);color:#fff}
+#status{margin-top:10px;color:var(--mute)}
+#results{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:0;border-left:1px solid var(--soft);border-top:1px solid var(--soft)}
+.card{border-right:1px solid var(--soft);border-bottom:1px solid var(--soft);padding:14px 14px 16px;cursor:pointer;position:relative;min-height:240px;transition:background .12s,color .12s}
+.card:hover{background:var(--ink);color:#fff}
+.card:hover polyline{stroke:#fff}.card:hover .meta{color:#aaa}
+.card.incast{outline:3px solid var(--ink);outline-offset:-3px}
+.card.incast::after{content:"CAST";position:absolute;top:10px;right:10px;font-family:"JetBrains Mono",monospace;font-size:10px;background:var(--ink);color:#fff;padding:2px 6px}
+.card svg{width:100%;height:120px;display:block;margin-bottom:10px}
+.card .meta{display:flex;justify-content:space-between;color:var(--mute);margin-bottom:6px}
+.card h3{font-size:16px;line-height:1.2;margin:0;font-weight:600;letter-spacing:-.01em}
+mark{background:var(--ink);color:#fff;padding:0 2px}
+.card:hover mark{background:#fff;color:var(--ink)}
+#more{margin:18px auto;display:block}
+#drawer{position:fixed;top:0;right:0;bottom:84px;width:min(470px,100vw);background:#fff;border-left:3px solid var(--ink);transform:translateX(105%);transition:transform .25s;z-index:20;display:flex;flex-direction:column}
+#drawer.open{transform:none}
+#dView{height:46vh;min-height:300px;background:#efefef;position:relative;border-bottom:1px solid var(--ink)}
+#dView canvas{width:100%!important;height:100%!important;display:block}
+#dClose{position:absolute;top:10px;right:10px;z-index:2;background:#fff}
+#dSound{position:absolute;bottom:10px;left:10px;z-index:2;background:#fff}
+#dGlyph{position:absolute;bottom:8px;right:10px;width:70px;height:70px;z-index:2}
+#dBody{padding:16px 20px;overflow:auto;flex:1}
+#dBody h3{font-size:25px;line-height:1.1;margin:8px 0 10px;font-weight:800;letter-spacing:-.02em}
+#dBody p{font-size:15px;line-height:1.45;margin:0 0 12px}
+.facts{display:grid;grid-template-columns:auto 1fr;gap:5px 14px;font-size:13px;margin:12px 0;border-top:1px solid var(--soft);padding-top:10px}
+.facts dt{color:var(--mute);font-family:"JetBrains Mono",monospace;font-size:10.5px;text-transform:uppercase;padding-top:2px}.facts dd{margin:0}
+.sw{display:inline-block;width:14px;height:14px;margin-right:3px;vertical-align:-2px;border:1px solid rgba(0,0,0,.2)}
+.gray .sw{filter:grayscale(1)}
+#dAdd{width:100%;padding:13px;font:inherit;font-size:15px;font-weight:700;text-transform:uppercase;letter-spacing:.04em;background:var(--ink);color:#fff;border:0;cursor:pointer;margin-top:6px}
+#dAdd.remove{background:#fff;color:var(--ink);border:2px solid var(--ink)}
+#tray{position:fixed;left:0;right:0;bottom:0;background:var(--ink);color:#fff;display:flex;align-items:center;gap:14px;padding:10px 40px;z-index:10;min-height:84px}
+#tray .label{width:140px;line-height:1.4}
+#castList{display:flex;gap:8px;flex:1;overflow-x:auto}
+.cm{position:relative;width:64px;height:64px;border:1px solid #444;flex:none;cursor:pointer}
+.cm svg{width:100%;height:100%}
+.cm b{position:absolute;top:-1px;right:3px;font-family:"JetBrains Mono";font-size:12px;cursor:pointer}
+.empty{color:#888;font-size:14px}
+#showBtn{font-family:"Inter Tight";font-weight:900;font-size:20px;text-transform:uppercase;letter-spacing:.02em;padding:14px 26px;background:#fff;color:var(--ink);border:0;cursor:pointer}
+#showBtn:disabled{background:#333;color:#777;cursor:not-allowed}
+#stage{position:fixed;inset:0;background:#060608;z-index:30;display:none;color:#eee}
+#stage canvas{position:absolute;inset:0}
+#sTop{position:absolute;left:24px;right:24px;top:18px;display:flex;justify-content:space-between;z-index:2}
+#sBar{display:flex;gap:4px}#sBar i{width:12px;height:12px;background:#333}#sBar i.now{background:#fff}
+#sCast{position:absolute;left:24px;bottom:18px;font-size:12.5px;line-height:1.5;z-index:2;max-width:70vw;font-family:"JetBrains Mono",monospace}
+#sCast div{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;transition:opacity .4s}
+#sExit{position:absolute;right:24px;bottom:18px;z-index:2;border-color:#eee;color:#eee}
+#prog{position:absolute;inset:0;z-index:4;display:none;align-items:center;justify-content:center;background:rgba(6,6,8,.8)}
+#progCard{background:#fff;color:var(--ink);width:min(780px,92vw);max-height:90vh;overflow:auto;padding:28px 34px;box-shadow:0 20px 60px rgba(0,0,0,.5)}
+#progCard h2{font-size:64px;font-weight:900;margin:0;line-height:.9;text-transform:uppercase;letter-spacing:-.04em}
+.pr{display:grid;grid-template-columns:70px 40px 1fr;gap:12px;align-items:center;border-top:1px solid var(--ink);padding:10px 0}
+.pr svg{width:70px;height:60px}.pr .n{font-weight:900;font-size:26px}
+.pr h4{margin:0 0 4px;font-size:15px;font-weight:700}
+#curtain{position:absolute;inset:0;z-index:3;display:flex;align-items:center;justify-content:center;flex-direction:column;background:#060608;transition:opacity 1.2s}
+#curtain h2{font-size:96px;font-weight:900;margin:0;text-transform:uppercase;letter-spacing:-.045em}
+#curtain p{opacity:.7;font-family:"JetBrains Mono",monospace;font-size:12px;text-transform:uppercase;letter-spacing:.05em}
+</style></head>
+<body>
+<div id="ticker"><span id="tickText"></span></div>
+<header>
+  <div class="masthead">
+    <h1>News<br>Ball</h1>
+    <div class="dek">Every AI story TechCrunch published, 11.09–02.11.2026. What a story is <b>about</b> becomes a note. How it is <b>written</b> becomes a dancer. Search the news, cast your dancers, put on a show.</div>
+  </div>
+  <div class="strap mono"><span id="strapL"></span><span>Topic → pitch · stories per day → beats per bar · sentences → dance</span></div>
+</header>
+<main>
+  <section>
+    <div class="sechead"><h2>01 / The score</h2><span class="mono hint">One column per day, one row per topic. Drag across days to choose a period · click a day to hear it · click a topic to switch it on or off</span></div>
+    <div id="scoreWrap"><canvas id="score"></canvas></div>
+  </section>
+  <section>
+    <div id="searchRow">
+      <input id="q" placeholder="Search the news — OpenAI, chips, lawsuit…" autocomplete="off">
+      <button class="pill" id="clearAll">Reset filters</button>
+    </div>
+    <div id="status" class="mono"></div>
+  </section>
+  <section style="border-bottom:0;padding-top:0">
+    <div id="results"></div>
+    <button class="pill" id="more">Show more</button>
+  </section>
+</main>
+
+<aside id="drawer">
+  <div id="dView"><button class="pill" id="dClose">Close</button><button class="pill" id="dSound">Sound on</button><svg id="dGlyph"></svg></div>
+  <div id="dBody"></div>
+</aside>
+
+<div id="tray">
+  <div class="label mono">The cast<br><span id="castN" style="color:#aaa">0 / 8</span></div>
+  <div id="castList"><span class="empty">Open a story and add its dancer. Choose 2–8.</span></div>
+  <button id="showBtn" disabled>Start the show</button>
+</div>
+
+<div id="stage">
+  <canvas id="sCanvas"></canvas>
+  <div id="sTop"><span class="mono" id="sPhase"></span><div id="sBar"></div></div>
+  <div id="sCast"></div>
+  <button class="pill" id="sExit">Leave the theatre</button>
+  <div id="curtain"><h2>News Ball</h2><p id="curtainSub"></p></div>
+  <div id="prog"><div id="progCard"></div></div>
+</div>
+
+<script type="importmap">{"imports":{"three":"./three.module.min.js"}}</script>
+<script type="module">
+import * as THREE from "three";
+
+// ================= data =================
+const [A, MODEL, SCORE, MOT] = await Promise.all([
+  fetch("data/articles.json").then(r => r.json()),
+  fetch("data/model.json").then(r => r.json()),
+  fetch("data/score.json").then(r => r.json()),
+  fetch("data/motions.b64.txt").then(r => r.text())]);
+const ART = A.articles, NF = A.frames, BAR = A.bar_seconds, STEPS = 16, REC = 75;
+const _bin = Uint8Array.from(atob(MOT.trim()), c => c.charCodeAt(0)); const MOTION = new Int16Array(_bin.buffer);   // motions stored as base64 text (16-bit integers)
+const DAYS = SCORE.days;
+const VOICES = [...SCORE.voices].sort((a, b) => b.midi - a.midi);          // top row = highest note
+const esc0 = s => s.replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+const byId = Object.fromEntries(ART.map(a => [a.id, a]));
+const fmt = d => new Date(d + "T12:00:00").toLocaleDateString("en-GB", {day: "numeric", month: "short"});
+document.getElementById("tickText").innerHTML = [...ART].sort((a, b) => b.date.localeCompare(a.date)).slice(0, 60).map(a => `${fmt(a.date).toUpperCase()} · ${a.topic.toUpperCase()} · ${esc0(a.title)}`).join("<b>///</b>");
+document.getElementById("strapL").textContent = `${ART.length} stories · ${DAYS.length} days · ${VOICES.length} topics`;
+
+// ================= audio =================
+let actx = null, master = null, comp = null;
+function audio(){ if (!actx){ actx = new (window.AudioContext || window.webkitAudioContext)(); master = actx.createGain(); master.gain.value = .8;
+  comp = actx.createDynamicsCompressor(); comp.connect(actx.destination); master.connect(comp); } if (actx.state === "suspended") actx.resume(); return actx; }
+function hit(f, when, vol = .22){            // "punch": sawtooth whose pitch drops from 3× to the note in 30 ms
+  const o = actx.createOscillator(), g = actx.createGain(), lp = actx.createBiquadFilter();
+  o.type = "sawtooth"; o.frequency.setValueAtTime(f*3, when); o.frequency.exponentialRampToValueAtTime(f, when + .03);
+  lp.type = "lowpass"; lp.frequency.setValueAtTime(Math.min(9000, f*12), when); lp.frequency.exponentialRampToValueAtTime(Math.max(f*2, 200), when + .3);
+  g.gain.setValueAtTime(.0001, when); g.gain.exponentialRampToValueAtTime(vol, when + .003); g.gain.exponentialRampToValueAtTime(.0001, when + .6);
+  o.connect(lp).connect(g).connect(master); o.start(when); o.stop(when + .65);
+}
+const spread = k => { const s = new Set(); for (let i = 0; i < Math.min(k, STEPS); i++) s.add(Math.floor(i*STEPS/k)); return [...s]; };
+function playCounts(counts, when){ for (const v of VOICES){ const k = counts[v.topic] || 0; spread(k).forEach(s => hit(v.freq_hz, when + s*BAR/STEPS)); } }
+
+// ================= filters =================
+const F = {from: 0, to: DAYS.length - 1, topics: new Set(VOICES.map(v => v.topic)), q: ""};
+let shown = 48;
+function matches(a){
+  const di = DAYS.indexOf(a.date);
+  if (di < F.from || di > F.to) return false;
+  if (!F.topics.has(a.topic)) return false;
+  if (F.q){ const q = F.q.toLowerCase(); return (a.title + " " + a.body).toLowerCase().includes(q); }
+  return true;
+}
+
+// ================= the score (overview) =================
+const cv = document.getElementById("score"), cx = cv.getContext("2d");
+const L = 150, TOP = 22, BOT = 30;
+let geo = null, hoverDay = -1, drag = null;
+function drawScore(){
+  const r = cv.getBoundingClientRect(), dpr = devicePixelRatio || 1;
+  cv.width = r.width*dpr; cv.height = r.height*dpr; cx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  const W = r.width - L - 10, H = r.height - TOP - BOT, cw = W / DAYS.length, rh = H / VOICES.length;
+  geo = {cw, rh, W, H};
+  cx.clearRect(0, 0, r.width, r.height);
+  // chosen period
+  cx.fillStyle = "#ececec"; cx.fillRect(L + F.from*cw, TOP - 6, (F.to - F.from + 1)*cw, H + 12);
+  // weekends + week labels
+  cx.font = "10px 'JetBrains Mono'"; cx.fillStyle = "#7a7a7a";
+  DAYS.forEach((d, i) => { const wd = new Date(d + "T12:00:00").getDay();
+    if (wd === 1){ cx.fillText(fmt(d).toUpperCase(), L + i*cw, r.height - 10); cx.fillStyle = "#cfcfcf"; cx.fillRect(L + i*cw, TOP - 6, 1, H + 12); cx.fillStyle = "#7a7a7a"; } });
+  if (hoverDay >= 0){ cx.fillStyle = "rgba(10,10,10,.08)"; cx.fillRect(L + hoverDay*cw, TOP - 6, cw, H + 12); }
+  VOICES.forEach((v, row) => {
+    const y = TOP + row*rh + rh/2, on = F.topics.has(v.topic);
+    cx.fillStyle = on ? "#0a0a0a" : "#c4c4c4"; cx.font = (on ? "600 " : "") + "12.5px 'Inter Tight'"; cx.textAlign = "right";
+    cx.fillText(v.topic, L - 34, y + 4); cx.font = "10px 'JetBrains Mono'"; cx.fillText(v.note, L - 8, y + 4); cx.textAlign = "left";
+    cx.fillStyle = on ? "#dcdcdc" : "#f2f2f2"; cx.fillRect(L, y - .5, W, 1);
+    v.per_day.forEach((k, i) => { if (!k) return;
+      const inP = i >= F.from && i <= F.to;
+      cx.fillStyle = on && inP ? "#0a0a0a" : on ? "#a8a8a8" : "#dedede";
+      const s = Math.min(cw, rh) * .78, n = Math.min(k, 4);
+      for (let j = 0; j < n; j++) cx.fillRect(L + i*cw + cw/2 - s/2 + (j - (n-1)/2)*Math.min(3, s/4), y - s/2, Math.max(2, s/n*.9), s);   // k stories = k beats: drawn as k marks
+    });
+  });
+}
+function dayAt(x){ return Math.max(0, Math.min(DAYS.length - 1, Math.floor((x - L) / geo.cw))); }
+cv.addEventListener("mousemove", e => { const r = cv.getBoundingClientRect(), x = e.clientX - r.left;
+  hoverDay = x > L ? dayAt(x) : -1;
+  if (drag !== null && x > L){ const d = dayAt(x); F.from = Math.min(drag, d); F.to = Math.max(drag, d); }
+  drawScore(); });
+cv.addEventListener("mouseleave", () => { hoverDay = -1; drawScore(); });
+cv.addEventListener("mousedown", e => { const r = cv.getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top;
+  if (x < L){ const row = Math.floor((y - TOP) / geo.rh); const v = VOICES[row]; if (!v) return;
+    if (F.topics.size === VOICES.length) F.topics = new Set([v.topic]);          // first click: show only this topic
+    else { F.topics.has(v.topic) ? F.topics.delete(v.topic) : F.topics.add(v.topic); if (!F.topics.size) F.topics = new Set(VOICES.map(v => v.topic)); }
+    audio(); hit(v.freq_hz, actx.currentTime + .02); shown = 48; render(); return; }
+  drag = dayAt(x); F.from = F.to = drag; drawScore(); });
+addEventListener("mouseup", e => { if (drag === null) return;
+  if (F.from === F.to){ audio(); const di = F.from, c = {}; VOICES.forEach(v => c[v.topic] = F.topics.has(v.topic) ? v.per_day[di] : 0);
+    const t = actx.currentTime + .05; for (let b = 0; b < 2; b++) playCounts(c, t + b*BAR); }
+  drag = null; shown = 48; render(); });
+addEventListener("resize", drawScore);
+
+// ================= glyph svg =================
+function glyphSVG(a, stroke = "#0a0a0a", w = 2.2){
+  const p = a.glyph.map(([x, y]) => `${(x*100).toFixed(1)},${(-y*100).toFixed(1)}`).join(" ");
+  return `<svg viewBox="-112 -112 224 224" preserveAspectRatio="xMidYMid meet"><polyline points="${p}" fill="none" stroke="${stroke}" stroke-width="${w*2.2}" stroke-linejoin="round" stroke-linecap="round" vector-effect="non-scaling-stroke" style="stroke-width:${w}px"/></svg>`;
+}
+
+// ================= results =================
+const res = document.getElementById("results"), status = document.getElementById("status");
+const esc = s => s.replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+function hl(s){ if (!F.q) return esc(s); const i = s.toLowerCase().indexOf(F.q.toLowerCase()); if (i < 0) return esc(s);
+  return esc(s.slice(0, i)) + "<mark>" + esc(s.slice(i, i + F.q.length)) + "</mark>" + esc(s.slice(i + F.q.length)); }
+function snippet(a){ if (!F.q) return ""; const b = a.body, i = b.toLowerCase().indexOf(F.q.toLowerCase()); if (i < 0 || a.title.toLowerCase().includes(F.q.toLowerCase())) return "";
+  return `<p style="font-size:13px;color:#555;margin:6px 0 0;line-height:1.35">…${hl(b.slice(Math.max(0, i - 60), i + F.q.length + 70))}…</p>`; }
+function render(){
+  drawScore();
+  const list = ART.filter(matches);
+  const per = F.from === F.to ? fmt(DAYS[F.from]) : `${fmt(DAYS[F.from])} – ${fmt(DAYS[F.to])}`;
+  status.textContent = `${list.length} ${list.length === 1 ? "story" : "stories"} · ${per} · ${F.topics.size === VOICES.length ? "all topics" : [...F.topics].join(", ")}${F.q ? ` · "${F.q}"` : ""}`;
+  res.innerHTML = list.slice(0, shown).map(a => `<div class="card${cast.includes(a.id) ? " incast" : ""}" data-id="${a.id}">
+      ${glyphSVG(a)}
+      <div class="meta mono"><span>${fmt(a.date)}</span><span>${a.topic} · ${a.note}</span></div>
+      <h3>${hl(a.title)}</h3>${snippet(a)}</div>`).join("") || `<p class="hint" style="padding:20px">No stories match. Try another word, or widen the period.</p>`;
+  document.getElementById("more").style.display = list.length > shown ? "block" : "none";
+}
+res.addEventListener("click", e => { const c = e.target.closest(".card"); if (c) openStory(+c.dataset.id); });
+document.getElementById("more").onclick = () => { shown += 48; render(); };
+let qt; document.getElementById("q").addEventListener("input", e => { clearTimeout(qt); qt = setTimeout(() => { F.q = e.target.value.trim(); shown = 48; render(); }, 150); });
+document.getElementById("clearAll").onclick = () => { F.from = 0; F.to = DAYS.length - 1; F.topics = new Set(VOICES.map(v => v.topic)); F.q = ""; document.getElementById("q").value = ""; shown = 48; render(); };
+
+// ================= SMPL body =================
+const J = []; for (let i = 0; i < 24; i++) J.push(new THREE.Vector3(MODEL.joints[3*i], MODEL.joints[3*i+1], MODEL.joints[3*i+2]));
+let baseGeo = null;
+function bodyGeometry(){
+  if (baseGeo) return baseGeo;
+  const g = new THREE.BufferGeometry();
+  g.setAttribute("position", new THREE.Float32BufferAttribute(MODEL.vertices, 3));
+  g.setIndex(MODEL.faces);
+  g.setAttribute("skinIndex", new THREE.Uint16BufferAttribute(MODEL.skinIndex, 4));
+  g.setAttribute("skinWeight", new THREE.Float32BufferAttribute(MODEL.skinWeight, 4));
+  g.computeVertexNormals(); return baseGeo = g;
+}
+function makeBody(colors){            // colors = null → plain white model
+  let g = bodyGeometry(), mat;
+  if (colors){
+    g = g.clone(); const cols = new Float32Array(MODEL.part.length*3), pc = [1, 0, 2, 3].map(k => new THREE.Color(colors[k] || "#bbb"));
+    MODEL.part.forEach((p, v) => { const c = pc[p]; cols[3*v] = c.r; cols[3*v+1] = c.g; cols[3*v+2] = c.b; });
+    g.setAttribute("color", new THREE.BufferAttribute(cols, 3));
+    mat = new THREE.MeshStandardMaterial({vertexColors: true, roughness: .55, metalness: .05});
+  } else mat = new THREE.MeshStandardMaterial({color: 0xf2f0ea, roughness: .9});
+  const bones = [];
+  for (let i = 0; i < 24; i++){ const b = new THREE.Bone(), p = MODEL.parents[i];
+    b.position.copy(p < 0 ? J[i] : J[i].clone().sub(J[p])); if (p >= 0) bones[p].add(b); bones.push(b); }
+  const mesh = new THREE.SkinnedMesh(g, mat); mesh.add(bones[0]); mesh.bind(new THREE.Skeleton(bones));
+  mesh.castShadow = true; mesh.frustumCulled = false;
+  return {mesh, bones};
+}
+const _ax = new THREE.Vector3(), _q1 = new THREE.Quaternion(), _q2 = new THREE.Quaternion();
+function aaQuat(off, q){ _ax.set(MOTION[off]/A.pose_scale, MOTION[off+1]/A.pose_scale, MOTION[off+2]/A.pose_scale);
+  const ang = _ax.length(); return ang < 1e-8 ? q.identity() : q.setFromAxisAngle(_ax.multiplyScalar(1/ang), ang); }
+function pose(body, clip, u){          // u = position within the bar, 0..1 → interpolate between stored frames
+  const fpos = u * (NF - 1), f0 = Math.floor(fpos), f1 = Math.min(NF - 1, f0 + 1), t = fpos - f0;
+  const o0 = (clip.clip*NF + f0)*REC, o1 = (clip.clip*NF + f1)*REC;
+  for (let j = 0; j < 24; j++){ aaQuat(o0 + 3*j, _q1); aaQuat(o1 + 3*j, _q2); body.bones[j].quaternion.slerpQuaternions(_q1, _q2, t); }
+  const ts = A.trans_scale, tr = k => MOTION[o0+72+k]/ts*(1-t) + MOTION[o1+72+k]/ts*t;
+  body.bones[0].position.set(J[0].x + tr(0), J[0].y + tr(1) - clip.floor, J[0].z + tr(2));
+}
+
+// ================= story drawer (white model preview) =================
+const drawer = document.getElementById("drawer"), dView = document.getElementById("dView"), dBody = document.getElementById("dBody");
+let dR = null, dScene, dCam, dBodyObj = null, dClip = null, dT0 = 0, dSound = false, dNext = 0, current = null;
+function initPreview(){
+  dR = new THREE.WebGLRenderer({antialias: true}); dR.setPixelRatio(Math.min(devicePixelRatio, 2)); dR.shadowMap.enabled = true;
+  dView.prepend(dR.domElement);
+  dScene = new THREE.Scene(); dScene.background = new THREE.Color(0xefefef);
+  dCam = new THREE.PerspectiveCamera(30, 1, .1, 50);
+  dScene.add(new THREE.HemisphereLight(0xffffff, 0x8a857a, 1.6));
+  const key = new THREE.DirectionalLight(0xffffff, 1.6); key.position.set(2, 5, 4); key.castShadow = true; key.shadow.mapSize.set(1024, 1024);
+  Object.assign(key.shadow.camera, {left: -3, right: 3, top: 3, bottom: -3}); dScene.add(key);
+  const fl = new THREE.Mesh(new THREE.PlaneGeometry(30, 30), new THREE.ShadowMaterial({opacity: .18})); fl.rotation.x = -Math.PI/2; fl.receiveShadow = true; dScene.add(fl);
+  (function loop(){ requestAnimationFrame(loop); if (!drawer.classList.contains("open") || !dBodyObj) return;
+    const w = dView.clientWidth, h = dView.clientHeight; if (dR.domElement.width !== Math.floor(w*dR.getPixelRatio())){ dR.setSize(w, h, false); dCam.aspect = w/h; dCam.updateProjectionMatrix(); }
+    const now = performance.now()/1000 - dT0, u = (now % BAR) / BAR; pose(dBodyObj, dClip, u);
+    if (dSound && actx){ while (dT0 + dNext*BAR < performance.now()/1000 + .25){ const when = actx.currentTime + (dT0 + dNext*BAR - performance.now()/1000); if (when > actx.currentTime) hit(current.freq, when); dNext++; } }
+    dR.render(dScene, dCam); })();
+}
+function openStory(id){
+  const a = byId[id]; current = a; if (!dR) initPreview();
+  if (dBodyObj) dScene.remove(dBodyObj.holder);
+  dBodyObj = makeBody(null); dClip = a.clips[0];
+  const holder = new THREE.Group(); holder.add(dBodyObj.mesh); holder.rotation.y = -dClip.angle*Math.PI/180; dScene.add(holder); dBodyObj.holder = holder;
+  dCam.position.set(0, 1.05, 6.2); dCam.lookAt(0, .95, 0);
+  dT0 = performance.now()/1000; dNext = 0;
+  document.getElementById("dGlyph").outerHTML = `<svg id="dGlyph">${glyphSVG(a).replace(/^<svg[^>]*>|<\/svg>$/g, "")}</svg>`;
+  document.getElementById("dGlyph").setAttribute("viewBox", "-112 -112 224 224");
+  const inCast = cast.includes(id);
+  dBody.innerHTML = `<div class="mono hint">${fmt(a.date)} 2026 · ${a.topic}${a.second ? " / " + a.second : ""} · plays ${a.note}</div>
+    <h3>${esc(a.title)}</h3><p>${esc(a.excerpt || "")}</p>
+    <dl class="facts">
+      <dt>Note</dt><dd>${a.topic} plays <b>${a.note}</b> — one beat for every story on the same topic</dd>
+      <dt>Handwriting</dt><dd>one stroke per sentence; quotes turn sharply right (bottom right of the picture)</dd>
+      <dt>Danced as</dt><dd>${dClip.genre} — the pose closest to the handwriting (difference ${dClip.score}), and the bar of real dance around it</dd>
+      <dt>Costume</dt><dd>colours taken from the story's picture — revealed on stage</dd>
+    </dl>
+    ${a.link ? `<p class="mono"><a href="${a.link}" target="_blank" rel="noopener">Read on TechCrunch ↗</a></p>` : ""}
+    <button id="dAdd" class="${inCast ? "remove" : ""}">${inCast ? "Remove from the cast" : cast.length >= 8 ? "The cast is full (8)" : "Add to the cast"}</button>`;
+  document.getElementById("dAdd").onclick = () => { toggleCast(id); openStory(id); };
+  drawer.classList.add("open");
+}
+document.getElementById("dClose").onclick = () => drawer.classList.remove("open");
+document.getElementById("dSound").onclick = e => { audio(); dSound = !dSound; e.target.textContent = dSound ? "Sound off" : "Sound on"; dT0 = performance.now()/1000; dNext = 0; };
+
+// ================= cast =================
+let cast = [];
+function toggleCast(id){ const i = cast.indexOf(id); if (i >= 0) cast.splice(i, 1); else if (cast.length < 8) cast.push(id); renderCast(); render(); }
+function renderCast(){
+  const el = document.getElementById("castList");
+  el.innerHTML = cast.length ? cast.map(id => `<div class="cm" data-id="${id}" title="${esc(byId[id].title)}">${glyphSVG(byId[id], "#ffffff", 1.6)}<b data-x="${id}">×</b></div>`).join("") : `<span class="empty">Open a story and add its dancer. Choose 2–8.</span>`;
+  document.getElementById("castN").textContent = `${cast.length} / 8`;
+  document.getElementById("showBtn").disabled = cast.length < 2;
+}
+document.getElementById("castList").addEventListener("click", e => { if (e.target.dataset.x){ toggleCast(+e.target.dataset.x); return; } const c = e.target.closest(".cm"); if (c) openStory(+c.dataset.id); });
+document.getElementById("showBtn").onclick = () => startShow();
+
+// ================= the show =================
+const stageEl = document.getElementById("stage");
+let sR = null, show = null;
+function startShow(){
+  audio(); master.disconnect(); master = actx.createGain(); master.gain.value = .8; master.connect(comp);
+  drawer.classList.remove("open"); stageEl.style.display = "block";
+  if (!sR){ sR = new THREE.WebGLRenderer({canvas: document.getElementById("sCanvas"), antialias: true}); sR.setPixelRatio(Math.min(devicePixelRatio, 2)); sR.shadowMap.enabled = true; }
+  sR.setSize(innerWidth, innerHeight);
+  const BG = new THREE.Color(0x060608);
+  const scene = new THREE.Scene(); scene.background = BG.clone(); scene.fog = new THREE.Fog(0x060608, 20, 40);
+  const cam = new THREE.PerspectiveCamera(36, innerWidth/innerHeight, .1, 100);
+  const amb = new THREE.AmbientLight(0xffffff, .12); scene.add(amb);
+  const hemi = new THREE.HemisphereLight(0x8899bb, 0x111111, .2); scene.add(hemi);
+  const key = new THREE.DirectionalLight(0xffffff, .25); key.position.set(3, 10, 6); key.castShadow = true; key.shadow.mapSize.set(2048, 2048);
+  Object.assign(key.shadow.camera, {left: -9, right: 9, top: 9, bottom: -9}); scene.add(key);
+  const floor = new THREE.Mesh(new THREE.PlaneGeometry(60, 60), new THREE.MeshStandardMaterial({color: 0x141317, roughness: .7, metalness: .2}));
+  floor.rotation.x = -Math.PI/2; floor.receiveShadow = true; scene.add(floor);
+  const vivid = c => { const col = new THREE.Color(c), h = {}; col.getHSL(h); return new THREE.Color().setHSL(h.h, Math.max(h.s, .75), Math.min(Math.max(h.l, .5), .62)); };
+  const order = [...cast].sort((a, b) => byId[a].date.localeCompare(byId[b].date) || a - b);   // entrances by publication date
+  const N = order.length, ENTER = 2, TUTTI = 8;
+  const enterBar = i => i*ENTER, exitBar = i => N*ENTER + TUTTI + i, TOTAL = exitBar(N - 1) + 2;
+  const usedKeys = new Set(), STW = 11, STD = 7;
+  const ds = order.map((id, i) => {
+    const a = byId[id]; let clip = a.clips.find(c => !usedKeys.has(c.key)) || a.clips[0]; usedKeys.add(clip.key);   // no two dancers share one dance
+    const body = makeBody(a.colors), holder = new THREE.Group(); holder.add(body.mesh); scene.add(holder); holder.rotation.y = -clip.angle*Math.PI/180;
+    // the dancer walks along its own handwriting, scaled up to fill the stage (the path itself is not drawn)
+    let g = a.glyph.map(p => [p[0], p[1]]); const ext = k => Math.max(...g.map(p => p[k])) - Math.min(...g.map(p => p[k]));
+    if (ext(1) > ext(0)) g = g.map(([x, y]) => [y, -x]);
+    const bx = (Math.max(...g.map(p => p[0])) + Math.min(...g.map(p => p[0])))/2, by = (Math.max(...g.map(p => p[1])) + Math.min(...g.map(p => p[1])))/2;
+    const s = Math.min(STW / Math.max(ext(0), 1e-6), STD / Math.max(ext(1), 1e-6));
+    const pts = g.map(([x, y]) => new THREE.Vector3((x - bx)*s, 0, -(y - by)*s));
+    const cum = [0]; for (let k = 1; k < pts.length; k++) cum.push(cum[k-1] + pts[k].distanceTo(pts[k-1]));
+    const col = vivid(a.colors[0]);
+    const spot = new THREE.SpotLight(col.clone().lerp(new THREE.Color(0xffffff), .5), 0, 20, .2, .5, 1.1); scene.add(spot); scene.add(spot.target);
+    const beam = new THREE.Mesh(new THREE.CylinderGeometry(.05, .9, 1, 32, 1, true), new THREE.MeshBasicMaterial({color: col, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide}));
+    scene.add(beam);
+    return {a, i, clip, body, holder, pts, cum, spot, beam, col};
+  });
+  // the floor is the score: 16 columns (the 16 steps of a bar) × one row per topic on stage, low note at the front
+  const topicsOn = [...new Set(ds.map(d => d.a.topic))].sort((x, y) => byId[order.find(id => byId[id].topic === x)].freq - byId[order.find(id => byId[id].topic === y)].freq);
+  const ROWS = topicsOn.length, TW = 11.2/STEPS, TD = Math.min(6.4/ROWS, 1.1);
+  const topicColor = {}; ds.forEach(d => { if (!topicColor[d.a.topic]) topicColor[d.a.topic] = d.col; });
+  const tileGeo = new THREE.PlaneGeometry(TW*.9, TD*.9), tiles = [];
+  for (let r = 0; r < ROWS; r++) for (let st = 0; st < STEPS; st++){
+    const mat = new THREE.MeshBasicMaterial({color: 0, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false});
+    const t = new THREE.Mesh(tileGeo, mat); t.rotation.x = -Math.PI/2; t.position.set(-5.6 + TW*(st + .5), .004, ROWS*TD/2 - TD*(r + .5)); scene.add(t); tiles.push({r, st, mat});
+  }
+  const at = (d, u) => { const Lh = d.cum[d.cum.length-1]*Math.min(Math.max(u, 0), 1); let k = 1; while (k < d.cum.length - 1 && d.cum[k] < Lh) k++;
+    const s = (Lh - d.cum[k-1]) / Math.max(d.cum[k] - d.cum[k-1], 1e-6); return d.pts[k-1].clone().lerp(d.pts[k], Math.min(Math.max(s, 0), 1)); };
+  const onAt = bar => ds.filter(d => bar >= enterBar(d.i) && bar < exitBar(d.i));
+  const pattern = bar => { const c = {}; onAt(bar).forEach(d => c[d.a.topic] = (c[d.a.topic] || 0) + 1); const p = {}; for (const t in c) p[t] = spread(c[t]); return p; };
+  const lastHit = (topic, t, b) => { let dt = 1e9; for (const bb of [b, b - 1]){ const pp = pattern(bb); if (pp[topic]) for (const s of pp[topic]){ const d = t - (bb*BAR + s*BAR/STEPS); if (d >= 0) dt = Math.min(dt, d); } } return dt; };
+  const freqOf = {}; ds.forEach(d => freqOf[d.a.topic] = d.a.freq);
+  document.getElementById("sCast").innerHTML = ds.map(d => `<div id="sc${d.i}" style="opacity:.25"><span class="sw" style="background:${d.a.colors[0]}"></span>${String(d.i+1).padStart(2, "0")} · ${fmt(d.a.date)} · <b>${d.a.topic}</b> (${d.a.note}) · ${d.clip.genre} — ${esc(d.a.title)}</div>`).join("");
+  const bar = document.getElementById("sBar"); bar.innerHTML = "<i></i>".repeat(STEPS);
+  document.getElementById("prog").style.display = "none";
+  const cur = document.getElementById("curtain"); cur.style.opacity = 1; cur.style.display = "flex";
+  document.getElementById("curtainSub").textContent = `${N} stories · ${fmt(byId[order[0]].date)} – ${fmt(byId[order[N-1]].date)} · in order of publication`;
+  const t0 = actx.currentTime + 2.2; let nextBar = 0, ended = false;
+  setTimeout(() => cur.style.opacity = 0, 1200); setTimeout(() => cur.style.display = "none", 2600);
+  show = {stop: false}; const me = show;
+  (function loop(){
+    if (me.stop) return; requestAnimationFrame(loop);
+    while (t0 + nextBar*BAR < actx.currentTime + .4 && nextBar < TOTAL){ const p = pattern(nextBar); for (const t in p) p[t].forEach(s => hit(freqOf[t], t0 + nextBar*BAR + s*BAR/STEPS)); nextBar++; }
+    const started = actx.currentTime >= t0, t = Math.max(0, actx.currentTime - t0), b = Math.floor(t/BAR), inBar = (t % BAR)/BAR, step = Math.floor(inBar*STEPS);
+    [...bar.children].forEach((e, s) => e.className = s === step && started ? "now" : "");
+    const p = pattern(b), on = started ? onAt(b) : [];
+    const tut = b >= N*ENTER && b < exitBar(0), entering = started ? ds.find(d => b === enterBar(d.i)) : null;
+    document.getElementById("sPhase").textContent = !started ? "" : b >= TOTAL ? "curtain" : b < N*ENTER ? `bar ${b+1} · entrances, by publication date` : tut ? `bar ${b+1} · everyone` : `bar ${b+1} · exits`;
+    ds.forEach(d => {
+      const vis = started && b >= enterBar(d.i) && b < exitBar(d.i);
+      d.holder.visible = vis; document.getElementById("sc" + d.i).style.opacity = vis ? 1 : .25;
+      pose(d.body, d.clip, inBar);
+      const u = (t/BAR - enterBar(d.i)) / (exitBar(d.i) - enterBar(d.i)), pos = at(d, u), ahead = at(d, u + .06);
+      d.holder.position.set(pos.x, 0, pos.z); d.pos = pos;
+      const env = vis ? Math.exp(-lastHit(d.a.topic, t, b)/.16) : 0;                 // spotlight and beam flash on the dancer's own topic
+      d.spot.intensity = vis ? 25 + 190*env : 0; d.spot.position.set(pos.x*.4, 9, pos.z*.4 + 4); d.spot.target.position.set(ahead.x, .9, ahead.z);
+      const from = d.spot.position, to = new THREE.Vector3(ahead.x, 0, ahead.z), dir = to.clone().sub(from), len = dir.length();
+      d.beam.position.copy(from.clone().add(dir.clone().multiplyScalar(.5))); d.beam.scale.set(1, len, 1);
+      d.beam.quaternion.setFromUnitVectors(new THREE.Vector3(0, -1, 0), dir.normalize());
+      d.beam.material.opacity = vis ? (entering ? .02 : .04) + (entering ? .05 : .13)*env : 0;
+    });
+    tiles.forEach(o => {                                                            // floor score
+      const topic = topicsOn[o.r], c = new THREE.Color(0, 0, 0);
+      if (p[topic] && started){ c.setRGB(.035, .035, .04);
+        if (o.st === step) c.add(new THREE.Color(.06, .06, .07));
+        if (p[topic].includes(o.st)){ const dt = t - (b*BAR + o.st*BAR/STEPS); c.add(topicColor[topic].clone().multiplyScalar(.25 + .9*(dt >= 0 ? Math.exp(-dt/.35) : 0))); } }
+      o.mat.color.copy(c);
+    });
+    const dbt = t - b*BAR, flash = on.length ? Math.exp(-dbt/.12)*(on.length/N) : 0;   // downbeat flash, brighter with more dancers
+    amb.intensity = .12 + .8*flash; hemi.intensity = .2 + .5*flash;
+    let mix = new THREE.Color(0, 0, 0), best = 1e9;                                    // everyone: background takes the colour of the topic that just played
+    for (const tp in p){ const dd = lastHit(tp, t, b); if (dd < best){ best = dd; mix = topicColor[tp].clone(); } }
+    const wash = tut ? .10 + .22*Math.exp(-best/.3) : 0;
+    scene.background.copy(BG).lerp(mix, wash).add(new THREE.Color(1, 1, 1).multiplyScalar(.06*flash)); scene.fog.color.copy(scene.background);
+    if (entering){ const P0 = entering.pos; cam.position.set(P0.x + 2.4, 1.6, P0.z + 3.6); cam.lookAt(P0.x, 1.0, P0.z); cam.fov = 34; }   // close-up for the bar a dancer enters
+    else { const an = Math.sin(t*.08)*.4, rad = tut ? 13 : 15; cam.position.set(Math.sin(an)*rad, tut ? 5.2 : 6.5, Math.cos(an)*rad + 1); cam.lookAt(0, .5, -.4); cam.fov = 38; }
+    cam.aspect = innerWidth/innerHeight; cam.updateProjectionMatrix();
+    sR.render(scene, cam);
+    if (b >= TOTAL && !ended){ ended = true; programme(ds); }
+  })();
+}
+function programme(ds){
+  const el = document.getElementById("progCard");
+  el.innerHTML = `<div class="mono hint">Tonight's programme</div><h2>News Ball</h2>
+    <p style="font-style:italic;margin:6px 0 16px">Cast in order of appearance — the order the stories were published.</p>
+    ${ds.map(d => `<div class="pr">${glyphSVG(d.a, "#141414", 1.6)}<div class="n">${String(d.i+1).padStart(2, "0")}</div>
+      <div><h4>${esc(d.a.title)}</h4><div class="mono hint">${fmt(d.a.date)} · ${d.a.topic} (${d.a.note}) · danced as ${d.clip.genre} · ${d.a.colors.map(c => `<span class="sw" style="background:${c}"></span>`).join("")}</div></div></div>`).join("")}
+    <div style="display:flex;gap:10px;margin-top:18px"><button class="pill" id="again">Again</button><button class="pill" id="back">Back to the news</button></div>`;
+  document.getElementById("prog").style.display = "flex";
+  document.getElementById("again").onclick = () => { endShow(); startShow(); };
+  document.getElementById("back").onclick = endShow;
+}
+function endShow(){ if (show) show.stop = true; stageEl.style.display = "none"; if (master){ master.disconnect(); master = actx.createGain(); master.gain.value = .8; master.connect(comp); } }
+document.getElementById("sExit").onclick = endShow;
+
+render(); renderCast();
+</script></body></html>
