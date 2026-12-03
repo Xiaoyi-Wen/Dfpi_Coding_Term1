@@ -136,14 +136,19 @@ def summarise(topic, label, articles):
     prompt = (f"Below are {len(articles)} news articles about '{topic}' from: {label}.\n"
               "Write one paragraph of 60 to 90 words that tells a reader what happened in this topic in that period. "
               "Mention the specific companies and events. Plain text only, no list, no heading. "
-              "Use only what is in the articles.\n\n" + listing +
-              "\n\n/no_think")                    # qwen3 默认会先输出一段"思考草稿"，这句让它直接给答案
+              "Use only what is in the articles.\n"
+              'Answer as JSON: {"summary": "<the paragraph>"}\n\n' + listing)
+    # think=False：qwen3 默认会先在后台"思考"一大段，很慢；关掉思考 + 要求 JSON 格式，几秒就好，输出也干净
+    # （只关思考、不要 JSON 时，思考内容会混进正文；提示词里写 /no_think 则仍在后台思考）
     body = {"model": OLLAMA_MODEL, "messages": [{"role": "user", "content": prompt}], "stream": False,
-            "options": {"temperature": 0, "num_ctx": 12288}}
+            "think": False, "format": "json", "options": {"temperature": 0, "num_ctx": 12288}}
     req = urllib.request.Request(OLLAMA_URL, data=json.dumps(body).encode("utf-8"), headers={"Content-Type": "application/json"})
     with urllib.request.urlopen(req, timeout=600) as resp:
         text = json.loads(resp.read())["message"]["content"]
-    return text.split("</think>")[-1].strip()            # 万一还有草稿残留，只留 </think> 后面的正文
+    try:
+        return json.loads(text)["summary"].strip()
+    except (ValueError, KeyError, TypeError, AttributeError):
+        return text.split("</think>")[-1].strip()        # 不是预期的 JSON：退回原文，只留 </think> 后面的正文
 
 
 # ---------------- 网页接口 ----------------
