@@ -12,6 +12,7 @@
     news.json         这次用到的新闻列表（标题、摘要、链接、日期、配图文件名）
     broadcast.json    播报：稿子、拆好的句子、提到的新闻、配图文件名、建议的声音
     img/<id>.jpg      播报里提到的新闻的配图
+    raw/tv/latest.json  最新一期的日期（网页的电视先读它）
 
 规则：
     新闻：只从 load_news() 这一个函数拿（电视自己不抓 TechCrunch）。
@@ -162,6 +163,7 @@ def get_broadcast(day=None, force=False):
                   script=script, sentences=split_sentences(script), stories=stories,
                   headlines=[dict(title=a["title"], date=a["date"]) for a in news])
     json.dump(result, open(out_file, "w"), ensure_ascii=False, indent=1)
+    json.dump({"day": day}, open(TV_DIR / "latest.json", "w"))          # 网页先读它，知道最新一期在哪个文件夹
     print(f"已保存 raw/tv/{day}/broadcast.json（共 {time.time() - t0:.1f} 秒）")
     return result
 

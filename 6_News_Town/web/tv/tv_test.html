@@ -1,0 +1,103 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>News Town · TV test</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #0e1320; overflow: hidden; font-family: "Helvetica Neue", Arial, sans-serif; }
+  canvas { display: block; }
+  #hud { position: fixed; left: 12px; top: 12px; color: #cfd8ee; font-size: 13px; line-height: 1.5;
+         background: rgba(0,0,0,.45); padding: 8px 12px; border-radius: 6px; max-width: 46ch; }
+  #hud b { color: #ffd166; }
+  button { margin-top: 6px; font: inherit; padding: 4px 10px; cursor: pointer; }
+</style>
+<!-- three.js 用项目 5 已有的那份（从仓库根目录起网页服务：python3 -m http.server） -->
+<script type="importmap">{"imports": {"three": "../../../5_News_Dance/web/three.module.min.js"}}</script>
+</head>
+<body>
+<div id="hud">
+  <div><b>广场电视测试</b> · 按 <b>E</b> 或点按钮开始播报；拖动鼠标转视角，滚轮远近</div>
+  <div id="st">loading…</div>
+  <button id="go">▶ Watch (E)</button> <button id="stop">■ Stop</button>
+</div>
+<script type="module">
+import * as THREE from "three";
+import { NewsTV } from "./tv.js";
+
+const renderer = new THREE.WebGLRenderer({ antialias: true });
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+renderer.setSize(innerWidth, innerHeight);
+renderer.shadowMap.enabled = true;
+document.body.appendChild(renderer.domElement);
+
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x1a2236);
+scene.fog = new THREE.Fog(0x1a2236, 14, 40);
+const camera = new THREE.PerspectiveCamera(50, innerWidth / innerHeight, 0.1, 100);
+
+scene.add(new THREE.HemisphereLight(0x9fb7ff, 0x2a2018, 0.9));
+const sun = new THREE.DirectionalLight(0xffe2c0, 1.2);
+sun.position.set(-6, 10, 8);
+scene.add(sun);
+
+// 广场地面：石板格子
+const tile = document.createElement("canvas"); tile.width = tile.height = 256;
+const g = tile.getContext("2d");
+g.fillStyle = "#6d6a66"; g.fillRect(0, 0, 256, 256);
+g.strokeStyle = "#55524e"; g.lineWidth = 6; g.strokeRect(0, 0, 256, 256);
+const tex = new THREE.CanvasTexture(tile); tex.wrapS = tex.wrapT = THREE.RepeatWrapping; tex.repeat.set(20, 20);
+tex.colorSpace = THREE.SRGBColorSpace;
+const ground = new THREE.Mesh(new THREE.PlaneGeometry(40, 40), new THREE.MeshStandardMaterial({ map: tex, roughness: 0.9 }));
+ground.rotation.x = -Math.PI / 2;
+scene.add(ground);
+
+const tv = new NewsTV();
+scene.add(tv.group);
+window.tv = tv;                                   // 方便在控制台里检查
+
+// 简单的视角：拖动左右转、上下抬头，滚轮远近；目标是屏幕中心
+let yaw = 0, pitch = 0.05, dist = 7.5;
+const target = new THREE.Vector3(0, 2.6, 0);
+function placeCamera() {
+  camera.position.set(target.x + dist * Math.sin(yaw) * Math.cos(pitch), target.y + dist * Math.sin(pitch),
+                      target.z + dist * Math.cos(yaw) * Math.cos(pitch));
+  camera.lookAt(target);
+}
+let drag = null;
+addEventListener("pointerdown", e => { if (e.target === renderer.domElement) drag = [e.clientX, e.clientY]; });
+addEventListener("pointerup", () => drag = null);
+addEventListener("pointermove", e => {
+  if (!drag) return;
+  yaw -= (e.clientX - drag[0]) * 0.005; pitch = Math.max(-0.2, Math.min(0.8, pitch + (e.clientY - drag[1]) * 0.004));
+  drag = [e.clientX, e.clientY];
+});
+addEventListener("wheel", e => { dist = Math.max(3, Math.min(18, dist + e.deltaY * 0.01)); });
+addEventListener("resize", () => {
+  camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); renderer.setSize(innerWidth, innerHeight);
+});
+
+const watch = () => tv.play();
+addEventListener("keydown", e => { if (e.key.toLowerCase() === "e") watch(); });
+document.getElementById("go").onclick = watch;
+document.getElementById("stop").onclick = () => tv.stop();
+
+const st = document.getElementById("st");
+tv.load("../../raw/tv/").then(d => {
+  st.textContent = `已读入 ${d.day} 的播报：${d.sentences.length} 句，${d.stories.length} 条新闻（${d.mode}）`;
+}).catch(e => { st.textContent = "读不到播报数据：先运行 python scripts/tv_broadcast.py（" + e + "）"; });
+
+const clock = new THREE.Clock();
+renderer.setAnimationLoop(() => {
+  tv.update(clock.getDelta());
+  placeCamera();
+  renderer.render(scene, camera);
+  if (tv.state !== "idle" || tv.data) {
+    const s = tv.status();
+    if (s.state !== "idle") st.textContent = `${s.state} · 第 ${s.sentence + 1}/${s.of} 句 · 第 ${s.word + 1} 个词 · 声音 ${s.voice}` +
+      (s.boundary ? "" : "（按时间估算字幕）");
+  }
+});
+</script>
+</body>
+</html>
