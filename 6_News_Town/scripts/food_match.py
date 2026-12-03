@@ -6,9 +6,13 @@
   新闻（项目 3 的 kitchen.json）           食物（NutritionVerse-3D 营养表）
   实体占比 lean_share            ←→   蛋白质提供的热量占比（蛋白质 g × 4 ÷ 总热量）
   模糊/强化词密度 fat_per100     ←→   每克热量（kcal / g）
-  文章字数 words                 ←→   份量：同一种食物有几块不同重量的模型时，字数排名越高选越重的一块
+  文章字数 words                 ←→   选这种食物的哪一块（见下）
 
-两边都先换成排名（0–1）再比，取距离最近的一种；同一袋里撞了就用下一个最近的。
+1. 选哪种食物：前两项都先换成排名（0–1）再比，取距离最近的一种。
+2. 选哪一块：数据集里同一种食物常有好几个独立扫描的模型（比如 9 只鸡翅，22–34 g）。
+   把它们按重量从小到大排，字数在历史新闻里排第几，就取同样位置的那块：字数多 → 大块，字数少 → 小块。
+3. 同一袋里允许配到同一种食物，靠大小区分；如果连那一块也一样，就换重量最接近、还没用过的一块；
+   只有 1 个模型的食物（龙虾、千层面等）只能重复用同一个。
 新闻的排名固定以项目 3 的全部历史新闻为参照，所以今天新抓的新闻也能用同一把尺子
 （只要给出 lean_share / fat_per100 / words 三个数）。
 
@@ -83,20 +87,25 @@ class FoodMatcher:
         return np.array([rank(self.ref_lean, float(a["lean_share"])), rank(self.ref_fat, float(a["fat_per100"]))])
 
     def match_bag(self, articles):
-        """一袋新闻 → 每篇一种食物（同一袋里不重复）"""
-        used, out = set(), []
+        """一袋新闻 → 每篇一种食物的一块（同种食物可以重复，同一块尽量不重复）"""
+        used_models, out = set(), []
         for a in articles:
             q = self.article_xy(a)
-            order = np.argsort(((self.food_xy - q) ** 2).sum(1))
-            i = next(j for j in order if j not in used)
-            used.add(i)
+            i = int(np.argmin(((self.food_xy - q) ** 2).sum(1)))
             name = self.names[i]; f = self.foods[name]
+            models = f["models"]                                                   # 已按重量从小到大排好
             w = rank(self.ref_words, int(a["words"]))                              # 字数排名 → 选第几重的那块
-            model = f["models"][min(int(w * len(f["models"])), len(f["models"]) - 1)]
+            k = min(int(w * len(models)), len(models) - 1)
+            free = [j for j in range(len(models)) if models[j]["folder"] not in used_models]
+            swapped = bool(free) and k not in free
+            if swapped:                                                            # 这块已被同袋别的新闻用了
+                k = min(free, key=lambda j: abs(models[j]["weight_g"] - models[k]["weight_g"]))
+            model = models[k]
+            used_models.add(model["folder"])
             out.append({
                 "id": str(a.get("id", "")), "title": a.get("title", ""),
                 "article_rank": {"entity_share": round(q[0], 3), "hedge_booster_density": round(q[1], 3), "words": round(w, 3)},
-                "food": name, "second_choice": bool(order[0] != i),
+                "food": name, "piece": f"{k + 1}/{len(models)}", "piece_swapped": swapped,
                 "food_rank": {"protein_share": round(self.food_xy[i][0], 3), "kcal_per_g": round(self.food_xy[i][1], 3)},
                 "protein_share": round(f["protein_share"], 3), "kcal_per_g": round(f["kcal_per_g"], 2),
                 "model": model["folder"] + "/" + model["obj"], "weight_g": model["weight_g"],
@@ -127,5 +136,6 @@ if __name__ == "__main__":
         ar, fr = r["article_rank"], r["food_rank"]
         print(f"{r['title'][:72]}")
         print(f"   新闻排名：实体占比 {ar['entity_share']:.0%}  模糊/强化词密度 {ar['hedge_booster_density']:.0%}  字数 {ar['words']:.0%}")
-        print(f"   → {r['food']}{'（撞了，用下一个最近的）' if r['second_choice'] else ''}"
-              f"   食物排名：蛋白质 {fr['protein_share']:.0%}  热量 {fr['kcal_per_g']:.0%}   模型 {r['model']}（{r['weight_g']:g} g）\n")
+        print(f"   → {r['food']}   食物排名：蛋白质 {fr['protein_share']:.0%}  热量 {fr['kcal_per_g']:.0%}")
+        print(f"     第 {r['piece']} 块（从小到大）{'（原定那块已被同袋用了，换了最接近的）' if r['piece_swapped'] else ''}"
+              f"   模型 {r['model']}（{r['weight_g']:g} g）\n")
