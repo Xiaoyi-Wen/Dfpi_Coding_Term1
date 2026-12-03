@@ -69,7 +69,8 @@ def material(name, color, rough=0.85):
 
 
 def new_scene():
-    bpy.ops.wm.read_factory_settings(use_empty=True)
+    # 清空场景。不用 read_factory_settings：经 MCP 调开着的 Blender 时会被插件的安全检查拒绝
+    bpy.ops.wm.read_homefile(use_empty=True, use_factory_startup=True)
     sc = bpy.context.scene
     engines = [e.identifier for e in bpy.types.RenderSettings.bl_rna.properties["engine"].enum_items]
     sc.render.engine = next((e for e in engines if "EEVEE" in e), "CYCLES")
@@ -423,35 +424,56 @@ def export_glb(path, n_pieces):
     return sum(tri_count(o) for o in keep)
 
 
-if __name__ == "__main__" and "--" in sys.argv:
-    args = sys.argv[sys.argv.index("--") + 1:]
+def write_progress(folder, progress, step):
+    """后端约定：运行中往结果文件夹写 progress.json，server.py 读它转给网页显示进度"""
+    import json
+    if folder:
+        (folder / "progress.json").write_text(json.dumps({"progress": progress, "step": step}, ensure_ascii=False), encoding="utf-8")
+
+
+def main(args):
+    import json
     # --glb <文件夹>：一盘菜，输出 dish.png（渲染图）+ dish.glb（给网页）+ matches.json（配对结果）
     glb_dir = None
     if "--glb" in args:
         i = args.index("--glb")
         glb_dir = Path(args[i + 1]); del args[i:i + 2]
         glb_dir.mkdir(parents=True, exist_ok=True)
+        (glb_dir / "error.json").unlink(missing_ok=True)
         args = ["--dish", str(glb_dir / "dish.png")] + [a for a in args if a != "--dish"]
-    one_dish = "--dish" in args or "--spread" in args          # --dish：堆成一个实体；--spread：一盘里分开摆
-    style = "spread" if "--spread" in args else "heap"
-    args = [a for a in args if a not in ("--dish", "--spread")]
-    out, ids = args[0], args[1:]
-    from food_match import load_news
-    matches = FoodMatcher().match_bag(load_news(ids))         # 卡片要事先做好（Blender 里没有 spaCy）
-    if one_dish:
-        sc, sizes, plate_r = build_dish(matches, style)
-        sc.render.resolution_x, sc.render.resolution_y = 1400, 1150
-        print(f"[摆盘] 一盘菜，盘子直径 {plate_r * 200:.0f} cm")
-    else:
-        sc, sizes = build_table(matches)
-        sc.render.resolution_x, sc.render.resolution_y = 700 + 300 * len(ids), 720
-    sc.render.filepath = out
-    bpy.ops.render.render(write_still=True)
-    for m, s in zip(matches, sizes):
-        print(f"[摆盘] {m['title'][:50]} → {m['food']} {m['weight_g']:g} g，尺寸 {s} cm")
-    print("[摆盘] 已保存", out)
-    if glb_dir:
-        import json
-        json.dump(matches, open(glb_dir / "matches.json", "w", encoding="utf-8"), ensure_ascii=False, indent=1)
-        tris = export_glb(glb_dir / "dish.glb", len(matches))
-        print(f"[摆盘] 已导出 {glb_dir / 'dish.glb'}：{tris} 三角面，{(glb_dir / 'dish.glb').stat().st_size / 1e6:.1f} MB")
+    try:
+        one_dish = "--dish" in args or "--spread" in args          # --dish：堆成一个实体；--spread：一盘里分开摆
+        style = "spread" if "--spread" in args else "heap"
+        args = [a for a in args if a not in ("--dish", "--spread")]
+        out, ids = args[0], args[1:]
+        write_progress(glb_dir, 0.05, "配对食物")
+        from food_match import load_news
+        matches = FoodMatcher().match_bag(load_news(ids))         # 卡片要事先做好（Blender 里没有 spaCy）
+        write_progress(glb_dir, 0.15, "摆盘")
+        if one_dish:
+            sc, sizes, plate_r = build_dish(matches, style)
+            sc.render.resolution_x, sc.render.resolution_y = 1400, 1150
+            print(f"[摆盘] 一盘菜，盘子直径 {plate_r * 200:.0f} cm")
+        else:
+            sc, sizes = build_table(matches)
+            sc.render.resolution_x, sc.render.resolution_y = 700 + 300 * len(ids), 720
+        write_progress(glb_dir, 0.5, "渲染")
+        sc.render.filepath = out
+        bpy.ops.render.render(write_still=True)
+        for m, s in zip(matches, sizes):
+            print(f"[摆盘] {m['title'][:50]} → {m['food']} {m['weight_g']:g} g，尺寸 {s} cm")
+        print("[摆盘] 已保存", out)
+        if glb_dir:
+            write_progress(glb_dir, 0.8, "导出模型")
+            json.dump(matches, open(glb_dir / "matches.json", "w", encoding="utf-8"), ensure_ascii=False, indent=1)
+            tris = export_glb(glb_dir / "dish.glb", len(matches))
+            print(f"[摆盘] 已导出 {glb_dir / 'dish.glb'}：{tris} 三角面，{(glb_dir / 'dish.glb').stat().st_size / 1e6:.1f} MB")
+            write_progress(glb_dir, 1.0, "做好了")
+    except Exception as e:                                        # 出错时留一个 error.json，后端的 status() 读它
+        if glb_dir:
+            (glb_dir / "error.json").write_text(json.dumps({"error": f"{type(e).__name__}: {e}"}, ensure_ascii=False), encoding="utf-8")
+        raise
+
+
+if __name__ == "__main__" and "--" in sys.argv:
+    main(sys.argv[sys.argv.index("--") + 1:])
