@@ -1,6 +1,15 @@
 """
 新闻分析流水线（各店共用）：排名参照表 + 新闻卡片
 
+新闻卡片 = 一篇新闻分析一次的全部结果，各店只读卡片，不各自重新分析。make_card(article) 做一张，
+存到 raw/cards/<id>.json（里面有句子原文，有版权，不上传）。卡片里有：
+    id、date、title、link、excerpt、image_file、words            新闻本身
+    entity_share、hedge_density、entity_words、hedge_words       spaCy en_core_web_trf + 项目 3 的词表（和 kitchen.json 同一套规则）
+    ranks {entity_share, hedge_density, words}                   在 433 篇历史新闻里的排名（0–1）
+    sentences、handwriting                                       spaCy en_core_web_sm 分句（和项目 5 同一套）→ E4 笔迹折线
+    palette                                                      配图里最鲜艳的 4 种颜色（项目 5 的服装取色）
+    topic {main, second, p}                                      话题分类器（暂定版，只有剧院可能用）
+
 为什么要排名：新闻的数值（比如每 100 词几个模糊/强化词）和物品的数值（衣服的膨胀度、食物的每克热量）
 单位完全不同，没法直接比。把两边都换成"排在第几"（0 = 最低，1 = 最高），就能一一对上：
 这篇新闻比多少比例的历史新闻高，就配比同样比例的物品高的那一个。
@@ -23,7 +32,8 @@
 结果：data/rank_reference.json（只有数字，可以上传）
 """
 
-import json
+import importlib.util, json, math, re
+from collections import Counter
 from functools import lru_cache
 from pathlib import Path
 
@@ -35,6 +45,9 @@ KITCHEN = REPO / "3_News_Kitchen" / "data" / "kitchen.json"
 REFERENCE = HERE / "data" / "rank_reference.json"
 
 FIELDS = {"entity_share": "lean_share", "hedge_density": "fat_per100", "words": "words"}   # 卡片名字 ← kitchen.json 名字
+CARDS = HERE / "raw" / "cards"
+HISTORY_IMAGES = REPO / "3_News_Kitchen" / "data" / "images"
+CLASSIFIER = HERE / "data" / "topic_classifier.joblib"
 
 
 # ---------- 排名参照表 ----------
@@ -71,6 +84,127 @@ def rank(field, value):
 def ranks(values):
     """一次算好卡片需要的三个排名：{"entity_share": ..., "hedge_density": ..., "words": ...}"""
     return {f: round(rank(f, values[f]), 4) for f in FIELDS}
+
+
+# ---------- 模型和现成代码（第一次用到时才加载，之后一直复用）----------
+@lru_cache(maxsize=1)
+def kitchen_rules():
+    """项目 3 的 main.py：实体类型表 LEAN_ENTS、模糊/强化词表 FAT 等。按文件导入，不运行它的 main()"""
+    spec = importlib.util.spec_from_file_location("kitchen_main", REPO / "3_News_Kitchen" / "main.py")
+    m = importlib.util.module_from_spec(spec); spec.loader.exec_module(m)
+    return m
+
+
+@lru_cache(maxsize=2)
+def spacy_model(name):
+    import spacy
+    return spacy.load(name, disable=["lemmatizer"])
+
+
+@lru_cache(maxsize=1)
+def topic_model():
+    import joblib
+    from transformers import AutoModel, AutoTokenizer
+    clf = joblib.load(CLASSIFIER)
+    return clf, AutoTokenizer.from_pretrained(clf["encoder"]), AutoModel.from_pretrained(clf["encoder"]).eval()
+
+
+# ---------- 卡片的每一部分 ----------
+def entity_hedge(article):
+    """实体词 / 模糊与强化词：和 3_News_Kitchen/main.py 的 analyse_words() 一样的规则（代码里 lean = 实体词，fat = 模糊与强化词）"""
+    K = kitchen_rules()
+    doc = spacy_model("en_core_web_trf")(article["title"] + ". " + article["body"])
+    toks = [t for t in doc if not (t.is_punct or t.is_space)]
+    ent = [t for t in toks if t.ent_type_ in K.LEAN_ENTS and len(t.text) > 1
+           and not t.is_stop and not t.text.startswith(("’", "'"))]
+    hedge = [t for t in toks if t.lower_ in K.FAT]
+    n = max(1, len(toks))
+    return dict(entity_share=round(len(ent) / max(1, len(ent) + len(hedge)), 3),
+                hedge_density=round(len(hedge) / n * 100, 2),
+                entity_words=Counter(t.text for t in ent).most_common(K.N_LEAN),
+                hedge_words=Counter(t.lower_ for t in hedge).most_common(K.N_FAT))
+
+
+def split_sentences(body):
+    """和项目 5 的 source/sentences_spacy.json 一样：spaCy en_core_web_sm 给正文分句"""
+    return [s.text.strip() for s in spacy_model("en_core_web_sm")(body).sents if s.text.strip()]
+
+
+QUOTE = re.compile(r"[“”\"]")
+
+
+def handwriting(sents):
+    """E4 句子笔迹（抄自 5_News_Dance/scripts/4_match_test.py 的 glyph()，规则不变）：
+    从朝上出发，一句一段；带引号的句子右转 70°，其他左转 20°；每段长 = 词数 × 0.07"""
+    x, y, ang = 0.0, 0.0, math.pi / 2
+    pts = [(x, y)]
+    for s in sents:
+        ang += math.radians(-70 if QUOTE.search(s) else 20)
+        step = len(s.split()) * 0.07
+        x += math.cos(ang) * step; y += math.sin(ang) * step
+        pts.append((x, y))
+    return [[round(a, 4), round(b, 4)] for a, b in pts]
+
+
+def palette(path, k=4, n_clusters=6, min_share=0.05, seed=0):
+    """配图里最鲜艳的 k 种颜色（抄自 5_News_Dance/scripts/6_stage_prep.py 的 palette()，规则不变；
+    那个文件一导入就会读一堆数据、建文件夹，所以不直接导入）"""
+    from PIL import Image
+    if not path or not Path(path).is_file():
+        return ["#bbbbbb"] * k
+    px = np.asarray(Image.open(path).convert("RGB").resize((64, 64))).reshape(-1, 3).astype(float)
+    rng = np.random.default_rng(seed)
+    c = px[rng.choice(len(px), n_clusters, replace=False)]
+    for _ in range(25):
+        lab = np.argmin(((px[:, None] - c[None]) ** 2).sum(-1), 1)
+        c = np.array([px[lab == i].mean(0) if (lab == i).any() else c[i] for i in range(n_clusters)])
+    share = np.bincount(lab, minlength=n_clusters) / len(px)
+    mx, mn = c.max(1) / 255, c.min(1) / 255
+    vivid = np.where(mx > 0, (mx - mn) / np.maximum(mx, 1e-9), 0) * mx
+    big = [i for i in np.argsort(-vivid) if share[i] >= min_share]
+    rest = [i for i in np.argsort(-share) if i not in big]
+    return ["#%02x%02x%02x" % tuple(int(v) for v in c[i]) for i in (big + rest)[:k]]
+
+
+def topic(article):
+    """话题分类器（暂定版）：bge-small 把"标题. 摘要\n正文"变成 384 个数字 → 逻辑回归给 19 个话题打分"""
+    import torch
+    clf, tok, enc = topic_model()
+    text = article["title"] + ". " + article.get("excerpt", "") + "\n" + article.get("body", "")
+    with torch.inference_mode():
+        x = tok([text], truncation=True, max_length=clf.get("max_tokens", 512), return_tensors="pt")
+        v = torch.nn.functional.normalize(enc(**x).last_hidden_state[:, 0], dim=-1).numpy()
+    p = clf["model"].predict_proba(v)[0]
+    top = np.argsort(-p)[:2]
+    return dict(main=str(clf["model"].classes_[top[0]]), second=str(clf["model"].classes_[top[1]]),
+                p=round(float(p[top[0]]), 3))
+
+
+# ---------- 一篇新闻 → 一张卡片 ----------
+def make_card(article, image_dir=HISTORY_IMAGES, save=True):
+    """article：和 3_News_Kitchen/data/articles.jsonl 一行相同的格式（id、date、title、link、excerpt、body、image_file、words）"""
+    body = article["body"]
+    sents = split_sentences(body)
+    eh = entity_hedge(article)
+    words = int(article.get("words") or len(body.split()))
+    card = dict(id=str(article["id"]), date=article["date"], title=article["title"], link=article.get("link", ""),
+                excerpt=article.get("excerpt", ""), image_file=article.get("image_file", ""), words=words,
+                entity_share=eh["entity_share"], hedge_density=eh["hedge_density"],
+                ranks=ranks(dict(entity_share=eh["entity_share"], hedge_density=eh["hedge_density"], words=words)),
+                entity_words=eh["entity_words"], hedge_words=eh["hedge_words"],
+                sentences=sents, handwriting=handwriting(sents),
+                palette=palette(Path(image_dir) / article["image_file"] if article.get("image_file") else None),
+                topic=topic(article))
+    if save:
+        CARDS.mkdir(parents=True, exist_ok=True)
+        json.dump(card, open(CARDS / f"{card['id']}.json", "w"), ensure_ascii=False, indent=1)
+    return card
+
+
+def load_card(news_id):
+    """各店读卡片用这个；没做过就返回 None"""
+    f = CARDS / f"{news_id}.json"
+    return json.load(open(f)) if f.exists() else None
 
 
 # ---------- 自检 ----------
