@@ -16,9 +16,10 @@
 
 规则：
     新闻：只从 load_news() 这一个函数拿（电视自己不抓 TechCrunch）。
-          抓今日新闻、给每篇做"新闻卡片"是新闻分析流水线的事（6_News_Town/raw/cards/<id>.json）；
-          卡片做好之前，先用项目 3 的 433 篇历史新闻代替，以最后一天当作"今天"。
-          取最近 3 天；不够 8 篇就继续往前补（最多 14 天）
+          今日新闻由新闻分析流水线抓好：先运行 python scripts/today_news.py
+          → raw/today/index.json（"今天"的日期、今天 / 前两天两摞的新闻编号）+ raw/today/articles.jsonl + raw/today/images/
+          （最近 3 天、至少 8 篇、已去掉宣传稿）。电视按这份清单播。
+          还没抓过今日新闻时，退回项目 3 的 433 篇历史新闻，以最后一天当作"今天"，取最近 3 天、不够 8 篇往前补
     稿子：开头、结尾是固定的两句，中间 55–70 词由 qwen3:4b 写，挑 3–4 条最重要的新闻
     Ollama 没开或出错：退回"只念标题"，电视照样能播
 """
@@ -29,7 +30,8 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent.parent            # 6_News_Town/
 TV_DIR = HERE / "raw" / "tv"
-KITCHEN = HERE.parent / "3_News_Kitchen" / "data"        # 历史新闻（卡片做好前的临时来源）
+TODAY = HERE / "raw" / "today"                            # 今日新闻（scripts/today_news.py 抓好的）
+KITCHEN = HERE.parent / "3_News_Kitchen" / "data"        # 历史新闻（还没抓今日新闻时的后备）
 DAYS, MIN_NEWS, MAX_DAYS = 3, 8, 14
 
 OLLAMA_URL = "http://localhost:11434/api/chat"
@@ -47,26 +49,38 @@ def clean(s):
 
 # ---------- 1. 拿新闻：全脚本只有这一处读新闻，卡片做好后只改这里 ----------
 def load_news():
-    """返回 (新闻列表, 用了最近几天)。每篇：id、date、title、excerpt、link、image_file、image_path（配图在本机的位置，可能为空）
-    现在：项目 3 的 433 篇历史新闻（kitchen.json 里的那一批），以最后一天当作"今天"。
-    以后：改成读 6_News_Town/raw/cards/<id>.json（字段名相同），"今天"用真实日期。"""
-    ids = {str(i) for i in json.load(open(KITCHEN / "kitchen.json"))["ids"]}
-    rows = [json.loads(l) for l in open(KITCHEN / "articles.jsonl")]
-    rows = [r for r in rows if str(r["id"]) in ids]
-    today = dt.date.fromisoformat(max(r["date"][:10] for r in rows))
-    days = DAYS
-    while True:
-        start = (today - dt.timedelta(days=days - 1)).isoformat()      # 最近 3 天 = 今天和前两天
-        picked = [r for r in rows if r["date"][:10] >= start]
-        if len(picked) >= MIN_NEWS or days >= MAX_DAYS:
-            break
-        days += 1                                            # 周末新闻少：往前多补一天
-    news = [dict(id=str(r["id"]), date=r["date"][:10], title=clean(r["title"]), excerpt=clean(r.get("excerpt", "")),
-                 link=r["link"], image_file=r.get("image_file") or "",
-                 image_path=str(KITCHEN / "images" / r["image_file"]) if r.get("image_file") else "")
-            for r in picked]
+    """返回 (新闻列表, 用了最近几天, 来源)。每篇：id、date、title、excerpt、link、image_file、image_path（配图在本机的位置，可能为空）
+    有今日新闻清单（raw/today/index.json）就用它；没有就退回历史新闻。"""
+    if (TODAY / "index.json").exists():
+        index = json.load(open(TODAY / "index.json"))
+        ids = index["stacks"]["today"] + index["stacks"]["earlier"]
+        rows = {str(json.loads(l)["id"]): json.loads(l) for l in open(TODAY / "articles.jsonl")}
+        picked = [rows[i] for i in ids if i in rows]
+        news = [_one(r, TODAY / "images") for r in picked]
+        source = f"today（抓取于 {index['fetched_at'][:16]}）"
+        days = index.get("days", DAYS)
+    else:
+        ids = {str(i) for i in json.load(open(KITCHEN / "kitchen.json"))["ids"]}
+        rows = [json.loads(l) for l in open(KITCHEN / "articles.jsonl")]
+        rows = [r for r in rows if str(r["id"]) in ids]
+        today = dt.date.fromisoformat(max(r["date"][:10] for r in rows))
+        days = DAYS
+        while True:
+            start = (today - dt.timedelta(days=days - 1)).isoformat()      # 最近 3 天 = 今天和前两天
+            picked = [r for r in rows if r["date"][:10] >= start]
+            if len(picked) >= MIN_NEWS or days >= MAX_DAYS:
+                break
+            days += 1                                            # 周末新闻少：往前多补一天
+        news = [_one(r, KITCHEN / "images") for r in picked]
+        source = "history（项目 3 的历史新闻）"
     news.sort(key=lambda a: a["date"], reverse=True)
-    return news, days
+    return news, days, source
+
+
+def _one(r, image_dir):
+    img = r.get("image_file") or ""
+    return dict(id=str(r["id"]), date=r["date"][:10], title=clean(r["title"]), excerpt=clean(r.get("excerpt", "")),
+                link=r["link"], image_file=img, image_path=str(image_dir / img) if img else "")
 
 
 # ---------- 2. 写稿 ----------
@@ -130,13 +144,14 @@ def get_broadcast(day=None, force=False):
     out_file = folder / "broadcast.json"
     if out_file.exists() and not force:
         return json.load(open(out_file))
+    shutil.rmtree(folder / "img", ignore_errors=True)        # 重新生成时清掉上一版的配图
     (folder / "img").mkdir(parents=True, exist_ok=True)
 
     t0 = time.time()
-    news, days = load_news()
+    news, days, source = load_news()
     json.dump([{k: v for k, v in a.items() if k != "image_path"} for a in news],
               open(folder / "news.json", "w"), ensure_ascii=False, indent=1)
-    print(f"[1] 最近 {days} 天的 AI 新闻 {len(news)} 篇（{news[-1]['date']} ~ {news[0]['date']}）")
+    print(f"[1] 最近 {days} 天的 AI 新闻 {len(news)} 篇（{news[-1]['date']} ~ {news[0]['date']}），来源：{source}")
 
     t1 = time.time()
     try:
@@ -159,7 +174,7 @@ def get_broadcast(day=None, force=False):
 
     result = dict(day=day, show=SHOW, generated_at=dt.datetime.now().isoformat(timespec="seconds"),
                   mode=mode, model=OLLAMA_MODEL if mode == "ollama" else "", error=error,
-                  news_days=days, news_count=len(news), news_until=news[0]["date"], voice=VOICE,
+                  news_days=days, news_count=len(news), news_source=source.split("（")[0], news_until=news[0]["date"], voice=VOICE,
                   script=script, sentences=split_sentences(script), stories=stories,
                   headlines=[dict(title=a["title"], date=a["date"]) for a in news])
     json.dump(result, open(out_file, "w"), ensure_ascii=False, indent=1)
