@@ -80,7 +80,7 @@ python server.py
 
 ## 数据与版权
 
-- 数据来自 TechCrunch 公开的 WordPress REST API（AI 分类，2026-09-11 到 11-02，500 篇，过滤宣传稿后 468 篇）
+- 数据来自 TechCrunch 公开的 WordPress REST API（AI 分类，2026-09-11 到 11-02，500 篇，过滤 TechCrunch 自己的活动宣传稿 67 篇后 433 篇）
 - 正文和图片是 TechCrunch 的版权内容，**只在本地分析**。网页只显示标题并链接原文
 - **不要把 `data/` 上传到 GitHub**
 
