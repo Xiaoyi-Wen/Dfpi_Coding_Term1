@@ -16,18 +16,15 @@
 新闻的排名固定以全部历史新闻为参照，所以今天新抓的新闻也能用同一把尺子
 （只要给出 entity_share / hedge_density / words 三个数）。
 
-新闻的数值只在 load_news() 一个地方读取：现在读项目 3 的 kitchen.json
-（lean_share = 实体占比，fat_per100 = 模糊/强化词密度）；
-以后"新闻分析流水线"产出 data/cards/<id>.json 后，只改 load_news() 这一处。
-这里不重新分析新闻（不跑 spaCy），也不自己定排名参照。
+新闻的数值只在 load_news() 一个地方读取：读"新闻卡片"（scripts/news_cards.py 产出的 raw/cards/<id>.json），
+三个排名也直接用卡片里的 ranks。餐厅自己不分析新闻，也不自己定排名参照。
 
 运行（在 6_News_Town 文件夹里）：
     python scripts/food_match.py                    # 用一袋示例新闻（8 篇）看配对结果
     python scripts/food_match.py 3184148 3184108    # 指定新闻 id
 在别的代码里：
     from food_match import FoodMatcher, load_news
-    news = load_news()                                   # {id: {id, title, entity_share, hedge_density, words}}
-    FoodMatcher().match_bag([news[i] for i in ids])
+    FoodMatcher().match_bag(load_news(ids))              # ids：新闻编号列表
 
 数据：raw/nutritionverse-3d-dataset/（自己从 Kaggle 下载，CC BY-NC-SA 4.0，不上传）
 """
@@ -39,24 +36,43 @@ import numpy as np
 
 HERE = Path(__file__).resolve().parent.parent                 # 6_News_Town/
 FOOD_DIR = HERE / "raw" / "nutritionverse-3d-dataset"
-KITCHEN = HERE.parent / "3_News_Kitchen" / "data" / "kitchen.json"
+KITCHEN = HERE.parent / "3_News_Kitchen" / "data" / "kitchen.json"          # 只用来挑示例新闻
+HISTORY_ARTICLES = HERE.parent / "3_News_Kitchen" / "data" / "articles.jsonl"
+TODAY_ARTICLES = HERE / "raw" / "today" / "articles.jsonl"
+TODAY_IMAGES = HERE / "raw" / "today" / "images"
+sys.path.insert(0, str(Path(__file__).resolve().parent))                      # 让 news_cards 能被导入
 
 # 原数据的错误：整只鸡的营养数值和燕麦棒完全相同（每克 4.8 kcal、蛋白质只占 8%），排除
 EXCLUDE = {"near-whole-chicken"}
 
 
-def load_news():
-    """读全部历史新闻的数值 → {id: {"id", "title", "entity_share", "hedge_density", "words"}}。
-    餐厅只在这里读新闻；以后换成读新闻卡片（data/cards/<id>.json）时只改这个函数。"""
-    news = {}
-    for a in json.load(open(KITCHEN, encoding="utf-8"))["articles"]:
-        news[str(a["id"])] = {
-            "id": str(a["id"]), "title": a["title"],
-            "entity_share": float(a["lean_share"]),          # 项目 3 的字段名 lean_share
-            "hedge_density": float(a["fat_per100"]),         # 项目 3 的字段名 fat_per100
-            "words": int(a["words"]),
-        }
-    return news
+def load_news(ids):
+    """读这几篇新闻的卡片 → [卡片, ...]（字段：id、title、entity_share、hedge_density、words、ranks{...}）。
+    餐厅只在这里读新闻。卡片由"新闻分析流水线"（scripts/news_cards.py）产出，存在 raw/cards/<id>.json；
+    还没做过卡片的新闻，在这里现场做一张（每篇约 0.3 秒，第一次加载 spaCy 约 5 秒）：
+    今日报纸的原文在 raw/today/articles.jsonl，历史新闻的原文在 3_News_Kitchen/data/articles.jsonl。
+    注意：Blender 里没有 spaCy，在 Blender 里运行时卡片必须事先做好（由后端或 python 先调用一次本函数）。"""
+    import news_cards as NC
+    cards, missing = {}, []
+    for i in map(str, ids):
+        c = NC.load_card(i)
+        if c:
+            cards[i] = c
+        else:
+            missing.append(i)
+    if missing:
+        sources = ((TODAY_ARTICLES, TODAY_IMAGES), (HISTORY_ARTICLES, NC.HISTORY_IMAGES))
+        for path, image_dir in sources:
+            if not path.exists():
+                continue
+            for line in open(path, encoding="utf-8"):
+                a = json.loads(line)
+                if str(a["id"]) in missing and str(a["id"]) not in cards:
+                    cards[str(a["id"])] = NC.make_card(a, image_dir=image_dir)
+    lost = [i for i in map(str, ids) if i not in cards]
+    if lost:
+        raise KeyError(f"找不到这些新闻的卡片或原文：{lost}")
+    return [cards[i] for i in map(str, ids)]
 
 
 def food_type(raw_type):
@@ -77,10 +93,6 @@ class FoodMatcher:
         ps = [self.foods[n]["protein_share"] for n in self.names]
         ed = [self.foods[n]["kcal_per_g"] for n in self.names]
         self.food_xy = np.array([[rank(ps, a), rank(ed, b)] for a, b in zip(ps, ed)])
-        ref = list(load_news().values())                                       # 新闻排名的参照：全部历史新闻
-        self.ref_entity = [a["entity_share"] for a in ref]
-        self.ref_hedge = [a["hedge_density"] for a in ref]
-        self.ref_words = [a["words"] for a in ref]
 
     @staticmethod
     def _load_foods():
@@ -103,8 +115,10 @@ class FoodMatcher:
             f["models"].sort(key=lambda m: m["weight_g"])
         return foods
 
-    def article_xy(self, a):
-        return np.array([rank(self.ref_entity, a["entity_share"]), rank(self.ref_hedge, a["hedge_density"])])
+    @staticmethod
+    def article_xy(card):
+        """新闻的两个排名直接读卡片（排名参照 = 433 篇历史新闻，由 news_cards.py 统一算）"""
+        return np.array([card["ranks"]["entity_share"], card["ranks"]["hedge_density"]])
 
     def match_bag(self, articles):
         """一袋新闻 → 每篇一种食物的一块（同种食物可以重复，同一块尽量不重复）"""
@@ -114,7 +128,7 @@ class FoodMatcher:
             i = int(np.argmin(((self.food_xy - q) ** 2).sum(1)))
             name = self.names[i]; f = self.foods[name]
             models = f["models"]                                                   # 已按重量从小到大排好
-            w = rank(self.ref_words, a["words"])                              # 字数排名 → 选第几重的那块
+            w = a["ranks"]["words"]                                                # 字数排名 → 选第几重的那块
             k = min(int(w * len(models)), len(models) - 1)
             free = [j for j in range(len(models)) if models[j]["folder"] not in used_models]
             swapped = bool(free) and k not in free
@@ -134,24 +148,21 @@ class FoodMatcher:
 
 
 def example_bag():
-    """示例：按实体占比从低到高均匀取 5 篇，再随机加 3 篇（和最初的小样本同一袋）"""
+    """示例新闻编号：按实体占比从低到高均匀取 5 篇，再随机加 3 篇（和最初的小样本同一袋）"""
     import random
-    news = load_news()
+    k = json.load(open(KITCHEN, encoding="utf-8"))["articles"]
     ids5 = set(map(str, json.load(open(HERE.parent / "5_News_Dance" / "source" / "ids.json"))["ids"]))
-    arts = [a for i, a in news.items() if i in ids5]
-    s = sorted(arts, key=lambda a: a["entity_share"])
+    arts = [a for a in k if str(a["id"]) in ids5]
+    s = sorted(arts, key=lambda a: float(a["lean_share"]))
     random.seed(7)
-    return [s[0], s[len(s) // 4], s[len(s) // 2], s[3 * len(s) // 4], s[-1]] + random.sample(arts, 3)
+    picked = [s[0], s[len(s) // 4], s[len(s) // 2], s[3 * len(s) // 4], s[-1]] + random.sample(arts, 3)
+    return [str(a["id"]) for a in picked]
 
 
 if __name__ == "__main__":
     m = FoodMatcher()
-    print(f"食物 {len(m.names)} 种（{sum(len(f['models']) for f in m.foods.values())} 个模型）；新闻参照 {len(m.ref_entity)} 篇\n")
-    if len(sys.argv) > 1:
-        news = load_news()
-        bag = [news[i] for i in sys.argv[1:]]
-    else:
-        bag = example_bag()
+    print(f"食物 {len(m.names)} 种（{sum(len(f['models']) for f in m.foods.values())} 个模型）\n")
+    bag = load_news(sys.argv[1:] or example_bag())
     for r in m.match_bag(bag):
         ar, fr = r["article_rank"], r["food_rank"]
         print(f"{r['title'][:72]}")

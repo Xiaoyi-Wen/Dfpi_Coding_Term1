@@ -390,8 +390,7 @@ if __name__ == "__main__" and "--" in sys.argv:
     args = [a for a in args if a not in ("--dish", "--spread")]
     out, ids = args[0], args[1:]
     from food_match import load_news
-    news = load_news()
-    matches = FoodMatcher().match_bag([news[i] for i in ids])
+    matches = FoodMatcher().match_bag(load_news(ids))         # 卡片要事先做好（Blender 里没有 spaCy）
     if one_dish:
         sc, sizes, plate_r = build_dish(matches, style)
         sc.render.resolution_x, sc.render.resolution_y = 1400, 1150
