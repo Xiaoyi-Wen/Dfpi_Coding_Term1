@@ -3,98 +3,146 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>News Town · TV test</title>
+<title>News Town · TV window test</title>
 <style>
-  html, body { margin: 0; height: 100%; background: #0e1320; overflow: hidden; font-family: "Helvetica Neue", Arial, sans-serif; }
+  :root { --apricot: #F6E7DC; --cream: #F4EBDD; --ink: #2E3A59; --sky: #9CC3D5; }
+  html, body { margin: 0; height: 100%; background: var(--apricot); overflow: hidden;
+               font-family: Georgia, "Times New Roman", serif; color: var(--ink); }
   canvas { display: block; }
-  #hud { position: fixed; left: 12px; top: 12px; color: #cfd8ee; font-size: 13px; line-height: 1.5;
-         background: rgba(0,0,0,.45); padding: 8px 12px; border-radius: 6px; max-width: 46ch; }
-  #hud b { color: #ffd166; }
-  button { margin-top: 6px; font: inherit; padding: 4px 10px; cursor: pointer; }
+  #hud { position: fixed; left: 16px; top: 16px; font-size: 14px; line-height: 1.5;
+         background: var(--cream); border: 2px solid var(--ink); outline: 1px solid var(--ink); outline-offset: 3px;
+         padding: 10px 14px; max-width: 46ch; }
+  #hud b { font-weight: normal; text-decoration: underline; text-decoration-color: var(--sky); text-decoration-thickness: 3px; }
+  button { margin-top: 8px; font: inherit; padding: 4px 12px; cursor: pointer; background: var(--sky);
+           color: var(--ink); border: 1.5px solid var(--ink); }
 </style>
-<!-- three.js 用项目 5 已有的那份（从仓库根目录起网页服务：python3 -m http.server） -->
+<!-- three.js 用项目 5 已有的那份 r170（从仓库根目录起网页服务：python3 -m http.server） -->
 <script type="importmap">{"imports": {"three": "../../../5_News_Dance/web/three.module.min.js"}}</script>
 </head>
 <body>
 <div id="hud">
-  <div><b>广场电视测试</b> · 按 <b>E</b> 或点按钮开始播报；拖动鼠标转视角，滚轮远近</div>
+  <div>电器行橱窗测试 · 按 <b>E</b> 或点按钮开始播报；<b>W / S</b> 走近走远，<b>A / D</b> 左右挪，移动鼠标轻轻转头<br>
+  机位：<b>1</b> 自由 · <b>2</b> 小镇第三人称（小人站在橱窗前 1.8 m，镜头在小人后 4 m、高 2.2 m）· <b>3</b> 看电视机位（tv.watchShot()）</div>
   <div id="st">loading…</div>
-  <button id="go">▶ Watch (E)</button> <button id="stop">■ Stop</button>
+  <button id="go">Watch (E)</button> <button id="stop">Stop</button>
 </div>
 <script type="module">
 import * as THREE from "three";
+import * as S from "../lib/town_style.js";
 import { NewsTV } from "./tv.js";
 
-const renderer = new THREE.WebGLRenderer({ antialias: true });
-renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
-renderer.setSize(innerWidth, innerHeight);
-renderer.shadowMap.enabled = true;
-document.body.appendChild(renderer.domElement);
-
+const renderer = S.makeRenderer();
 const scene = new THREE.Scene();
-scene.background = new THREE.Color(0x1a2236);
-scene.fog = new THREE.Fog(0x1a2236, 14, 40);
-const camera = new THREE.PerspectiveCamera(50, innerWidth / innerHeight, 0.1, 100);
+S.setupScene(scene);
+const camera = S.makeCamera();
+S.onResize(renderer, camera);
 
-scene.add(new THREE.HemisphereLight(0x9fb7ff, 0x2a2018, 0.9));
-const sun = new THREE.DirectionalLight(0xffe2c0, 1.2);
-sun.position.set(-6, 10, 8);
-scene.add(sun);
-
-// 广场地面：石板格子
-const tile = document.createElement("canvas"); tile.width = tile.height = 256;
-const g = tile.getContext("2d");
-g.fillStyle = "#6d6a66"; g.fillRect(0, 0, 256, 256);
-g.strokeStyle = "#55524e"; g.lineWidth = 6; g.strokeRect(0, 0, 256, 256);
-const tex = new THREE.CanvasTexture(tile); tex.wrapS = tex.wrapT = THREE.RepeatWrapping; tex.repeat.set(20, 20);
-tex.colorSpace = THREE.SRGBColorSpace;
-const ground = new THREE.Mesh(new THREE.PlaneGeometry(40, 40), new THREE.MeshStandardMaterial({ map: tex, roughness: 0.9 }));
+// 地面
+const ground = new THREE.Mesh(new THREE.PlaneGeometry(40, 40), S.mat.ground(20, 20));
 ground.rotation.x = -Math.PI / 2;
+ground.receiveShadow = true;
 scene.add(ground);
 
-const tv = new NewsTV();
-scene.add(tv.group);
-window.tv = tv;                                   // 方便在控制台里检查
-
-// 简单的视角：拖动左右转、上下抬头，滚轮远近；目标是屏幕中心
-let yaw = 0, pitch = 0.05, dist = 7.5;
-const target = new THREE.Vector3(0, 2.6, 0);
-function placeCamera() {
-  camera.position.set(target.x + dist * Math.sin(yaw) * Math.cos(pitch), target.y + dist * Math.sin(pitch),
-                      target.z + dist * Math.cos(yaw) * Math.cos(pitch));
-  camera.lookAt(target);
+// 临时店面（只为了看电视放进橱窗合不合适；真正的电器行外壳由街道会话做）：
+// 一面天蓝墙，正中开一个 2.2 m 宽 × 1.9 m 高、底边离地 0.75 m 的橱窗，奶白窗框，后面一个浅浅的橱窗空间
+const WIN_W = 2.2, WIN_H = 1.9, SILL = 0.75, WALL_W = 4.6, WALL_H = 3.6;
+const wallShape = new THREE.Shape();
+wallShape.moveTo(-WALL_W / 2, 0); wallShape.lineTo(WALL_W / 2, 0); wallShape.lineTo(WALL_W / 2, WALL_H); wallShape.lineTo(-WALL_W / 2, WALL_H);
+const hole = new THREE.Path();
+hole.moveTo(-WIN_W / 2, SILL); hole.lineTo(-WIN_W / 2, SILL + WIN_H); hole.lineTo(WIN_W / 2, SILL + WIN_H); hole.lineTo(WIN_W / 2, SILL);
+wallShape.holes.push(hole);
+const wall = new THREE.Mesh(new THREE.ExtrudeGeometry(wallShape, { depth: 0.2, bevelEnabled: false }), S.mat.wall(S.SHOP.plaza));
+wall.position.z = -0.2;
+wall.receiveShadow = true; wall.castShadow = true;
+scene.add(wall);
+const trim = S.mat.trim();
+for (const [w, h, x, y] of [[WIN_W + 0.24, 0.12, 0, SILL - 0.06], [WIN_W + 0.24, 0.12, 0, SILL + WIN_H + 0.06],
+                            [0.12, WIN_H, -WIN_W / 2 - 0.06, SILL + WIN_H / 2], [0.12, WIN_H, WIN_W / 2 + 0.06, SILL + WIN_H / 2]]) {
+  const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, 0.08), trim);
+  m.position.set(x, y, 0.02); scene.add(m);
 }
-let drag = null;
-addEventListener("pointerdown", e => { if (e.target === renderer.domElement) drag = [e.clientX, e.clientY]; });
-addEventListener("pointerup", () => drag = null);
-addEventListener("pointermove", e => {
-  if (!drag) return;
-  yaw -= (e.clientX - drag[0]) * 0.005; pitch = Math.max(-0.2, Math.min(0.8, pitch + (e.clientY - drag[1]) * 0.004));
-  drag = [e.clientX, e.clientY];
-});
-addEventListener("wheel", e => { dist = Math.max(3, Math.min(18, dist + e.deltaY * 0.01)); });
-addEventListener("resize", () => {
-  camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); renderer.setSize(innerWidth, innerHeight);
-});
+// 橱窗里面：奶白底板 + 后墙（天蓝竖条纹，和遮篷同一种条纹）
+const inside = new THREE.Group(); inside.position.set(0, SILL, -0.2); scene.add(inside);
+const floor = new THREE.Mesh(new THREE.BoxGeometry(WIN_W, 0.04, 1.1), trim); floor.position.set(0, -0.02, -0.55); inside.add(floor);
+const stripes = document.createElement("canvas"); stripes.width = 512; stripes.height = 8;
+const sg = stripes.getContext("2d");
+for (let k = 0; k < 8; k++) { sg.fillStyle = k % 2 ? S.css(S.PALETTE.cream) : S.css(S.SHOP.plaza); sg.fillRect(k * 64, 0, 64, 8); }
+const stripeTex = new THREE.CanvasTexture(stripes); stripeTex.colorSpace = THREE.SRGBColorSpace;
+const back = new THREE.Mesh(new THREE.PlaneGeometry(WIN_W, WIN_H), new THREE.MeshStandardMaterial({ map: stripeTex, roughness: 0.9 }));
+back.position.set(0, WIN_H / 2, -1.1); inside.add(back);
+for (const side of [-1, 1]) {
+  const sideWall = new THREE.Mesh(new THREE.PlaneGeometry(1.1, WIN_H), trim);
+  sideWall.position.set(side * WIN_W / 2, WIN_H / 2, -0.55); sideWall.rotation.y = -side * Math.PI / 2; inside.add(sideWall);
+}
+const ceil = new THREE.Mesh(new THREE.PlaneGeometry(WIN_W, 1.1), trim); ceil.rotation.x = Math.PI / 2;
+ceil.position.set(0, WIN_H, -0.55); inside.add(ceil);
 
-const watch = () => tv.play();
-addEventListener("keydown", e => { if (e.key.toLowerCase() === "e") watch(); });
-document.getElementById("go").onclick = watch;
+// 橱窗里的电视：原点 = 橱窗底边正中
+const tv = new NewsTV();
+tv.group.position.set(0, SILL, -0.2);
+scene.add(tv.group);
+window.tv = tv;
+
+// 玻璃（很淡，主要为了确认电视都在玻璃后面）
+const glass = new THREE.Mesh(new THREE.PlaneGeometry(WIN_W, WIN_H),
+  new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.1, transparent: true, opacity: 0.08 }));
+glass.position.set(0, SILL + WIN_H / 2, -0.12); scene.add(glass);
+
+// 镜头：第一人称，眼高 1.6 m（S.makeCamera）；不能拖动旋转场景
+const pos = new THREE.Vector3(0, 1.6, 4.2);
+let lookX = 0, lookY = 0, aimX = 0, aimY = 0;
+const keys = {};
+let view = "free";
+window.setView = v => { view = v; };
+addEventListener("keydown", e => {
+  const k = e.key.toLowerCase();
+  keys[k] = true;
+  if (k === "e") tv.play();
+  if (k === "1") view = "free";
+  if (k === "2") view = "third";
+  if (k === "3") view = "watch";
+});
+addEventListener("keyup", e => { keys[e.key.toLowerCase()] = false; });
+addEventListener("pointermove", e => {
+  aimX = -(e.clientX / innerWidth - 0.5) * 0.35;
+  aimY = -(e.clientY / innerHeight - 0.5) * 0.2;
+});
+document.getElementById("go").onclick = () => tv.play();
 document.getElementById("stop").onclick = () => tv.stop();
 
 const st = document.getElementById("st");
 tv.load("../../raw/tv/").then(d => {
-  st.textContent = `已读入 ${d.day} 的播报：${d.sentences.length} 句，${d.stories.length} 条新闻（${d.mode}）`;
+  st.textContent = `已读入 ${d.day} 的播报：${d.sentences.length} 句，${d.stories.length} 条新闻（${d.news_source || ""} · ${d.mode}）`;
 }).catch(e => { st.textContent = "读不到播报数据：先运行 python scripts/tv_broadcast.py（" + e + "）"; });
 
 const clock = new THREE.Clock();
 renderer.setAnimationLoop(() => {
-  tv.update(clock.getDelta());
-  placeCamera();
+  const dt = Math.min(clock.getDelta(), 0.1);
+  tv.update(dt);
+  const v = 1.6 * dt;
+  if (keys.w) pos.z = Math.max(0.8, pos.z - v);
+  if (keys.s) pos.z = Math.min(12, pos.z + v);
+  if (keys.a) pos.x = Math.max(-4, pos.x - v);
+  if (keys.d) pos.x = Math.min(4, pos.x + v);
+  lookX += (aimX - lookX) * Math.min(1, dt * 4);
+  lookY += (aimY - lookY) * Math.min(1, dt * 4);
+  if (view === "third") {
+    // 小人站在玻璃前 1.8 m；镜头在小人身后 4 m、高 2.2 m，看向小人头部前方
+    camera.position.set(0, 2.2, -0.12 + 1.8 + 4);
+    camera.lookAt(0, 1.5, -0.12 + 1.8 - 2);
+  } else if (view === "watch") {
+    const shot = tv.watchShot(camera);
+    camera.position.copy(shot.position);
+    camera.lookAt(shot.lookAt);
+  } else {
+    camera.position.copy(pos);
+    const toWin = Math.atan2((SILL + 0.75) - 1.6, pos.z + 0.6);     // 看向橱窗中部
+    camera.rotation.set(toWin + lookY, lookX, 0, "YXZ");
+  }
   renderer.render(scene, camera);
-  if (tv.state !== "idle" || tv.data) {
+  if (tv.data && tv.state !== "idle") {
     const s = tv.status();
-    if (s.state !== "idle") st.textContent = `${s.state} · 第 ${s.sentence + 1}/${s.of} 句 · 第 ${s.word + 1} 个词 · 声音 ${s.voice}` +
+    st.textContent = `${s.state} · 第 ${Math.min(s.sentence + 1, s.of)}/${s.of} 句 · 第 ${s.word + 1} 个词 · 声音 ${s.voice}` +
       (s.boundary ? "" : "（按时间估算字幕）");
   }
 });
