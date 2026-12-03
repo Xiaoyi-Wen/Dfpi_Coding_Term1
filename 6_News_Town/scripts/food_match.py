@@ -1,0 +1,131 @@
+"""
+餐厅 · 新闻 → 食物（按营养成分配对）
+================================================
+每篇新闻配一种 NutritionVerse-3D 里"营养最像"的真实食物：
+
+  新闻（项目 3 的 kitchen.json）           食物（NutritionVerse-3D 营养表）
+  实体占比 lean_share            ←→   蛋白质提供的热量占比（蛋白质 g × 4 ÷ 总热量）
+  模糊/强化词密度 fat_per100     ←→   每克热量（kcal / g）
+  文章字数 words                 ←→   份量：同一种食物有几块不同重量的模型时，字数排名越高选越重的一块
+
+两边都先换成排名（0–1）再比，取距离最近的一种；同一袋里撞了就用下一个最近的。
+新闻的排名固定以项目 3 的全部历史新闻为参照，所以今天新抓的新闻也能用同一把尺子
+（只要给出 lean_share / fat_per100 / words 三个数）。
+
+运行（在 6_News_Town 文件夹里）：
+    python scripts/food_match.py                    # 用一袋示例新闻（8 篇）看配对结果
+    python scripts/food_match.py 3184148 3184108    # 指定新闻 id
+在别的代码里：
+    from food_match import FoodMatcher
+    FoodMatcher().match_bag([{"id": ..., "lean_share": ..., "fat_per100": ..., "words": ...}, ...])
+
+数据：raw/nutritionverse-3d-dataset/（自己从 Kaggle 下载，CC BY-NC-SA 4.0，不上传）
+"""
+
+import csv, json, re, sys
+from pathlib import Path
+
+import numpy as np
+
+HERE = Path(__file__).resolve().parent.parent                 # 6_News_Town/
+FOOD_DIR = HERE / "raw" / "nutritionverse-3d-dataset"
+KITCHEN = HERE.parent / "3_News_Kitchen" / "data" / "kitchen.json"
+
+# 原数据的错误：整只鸡的营养数值和燕麦棒完全相同（每克 4.8 kcal、蛋白质只占 8%），排除
+EXCLUDE = {"near-whole-chicken"}
+
+
+def food_type(raw_type):
+    """同一种食物的不同块合并成一种：'costco-california-sushi-roll-3' → 'california-sushi-roll'"""
+    return re.sub(r"-\d+$", "", raw_type).replace("costco-", "")
+
+
+def rank(values, v):
+    """v 在 values 里排第几，0 = 最小，1 = 最大（并列取中间）"""
+    values = np.asarray(values, float)
+    return float((values < v).mean() + 0.5 * (values == v).mean())
+
+
+class FoodMatcher:
+    def __init__(self):
+        self.foods = self._load_foods()
+        self.names = sorted(self.foods)
+        ps = [self.foods[n]["protein_share"] for n in self.names]
+        ed = [self.foods[n]["kcal_per_g"] for n in self.names]
+        self.food_xy = np.array([[rank(ps, a), rank(ed, b)] for a, b in zip(ps, ed)])
+        ref = json.load(open(KITCHEN, encoding="utf-8"))["articles"]          # 新闻排名的参照
+        self.ref_lean = [float(a["lean_share"]) for a in ref]
+        self.ref_fat = [float(a["fat_per100"]) for a in ref]
+        self.ref_words = [int(a["words"]) for a in ref]
+
+    @staticmethod
+    def _load_foods():
+        foods = {}
+        for r in csv.DictReader(open(FOOD_DIR / "individual-model-metadata.csv", encoding="utf-8")):
+            t = food_type(r["food_item_type"])
+            if t in EXCLUDE:
+                continue
+            folder = FOOD_DIR / r["file_name"]
+            obj = next(folder.glob("*.obj"), None)          # 有的叫 textured.obj，有的叫 poly.obj
+            if obj is None:
+                continue
+            f = foods.setdefault(t, {"kcal": 0.0, "g": 0.0, "protein_g": 0.0, "models": []})
+            g = float(r["food_weight_g"])
+            f["kcal"] += float(r["calories (kCal)"]); f["g"] += g; f["protein_g"] += float(r["protein (g)"])
+            f["models"].append({"folder": r["file_name"], "obj": obj.name, "weight_g": g})
+        for f in foods.values():
+            f["protein_share"] = f["protein_g"] * 4 / f["kcal"]
+            f["kcal_per_g"] = f["kcal"] / f["g"]
+            f["models"].sort(key=lambda m: m["weight_g"])
+        return foods
+
+    def article_xy(self, a):
+        return np.array([rank(self.ref_lean, float(a["lean_share"])), rank(self.ref_fat, float(a["fat_per100"]))])
+
+    def match_bag(self, articles):
+        """一袋新闻 → 每篇一种食物（同一袋里不重复）"""
+        used, out = set(), []
+        for a in articles:
+            q = self.article_xy(a)
+            order = np.argsort(((self.food_xy - q) ** 2).sum(1))
+            i = next(j for j in order if j not in used)
+            used.add(i)
+            name = self.names[i]; f = self.foods[name]
+            w = rank(self.ref_words, int(a["words"]))                              # 字数排名 → 选第几重的那块
+            model = f["models"][min(int(w * len(f["models"])), len(f["models"]) - 1)]
+            out.append({
+                "id": str(a.get("id", "")), "title": a.get("title", ""),
+                "article_rank": {"entity_share": round(q[0], 3), "hedge_booster_density": round(q[1], 3), "words": round(w, 3)},
+                "food": name, "second_choice": bool(order[0] != i),
+                "food_rank": {"protein_share": round(self.food_xy[i][0], 3), "kcal_per_g": round(self.food_xy[i][1], 3)},
+                "protein_share": round(f["protein_share"], 3), "kcal_per_g": round(f["kcal_per_g"], 2),
+                "model": model["folder"] + "/" + model["obj"], "weight_g": model["weight_g"],
+            })
+        return out
+
+
+def example_bag():
+    """示例：按实体占比从低到高均匀取 5 篇，再随机加 3 篇（和最初的小样本同一袋）"""
+    import random
+    k = json.load(open(KITCHEN, encoding="utf-8"))["articles"]
+    ids5 = set(map(str, json.load(open(HERE.parent / "5_News_Dance" / "source" / "ids.json"))["ids"]))
+    arts = [a for a in k if str(a["id"]) in ids5]
+    s = sorted(arts, key=lambda a: float(a["lean_share"]))
+    random.seed(7)
+    return [s[0], s[len(s) // 4], s[len(s) // 2], s[3 * len(s) // 4], s[-1]] + random.sample(arts, 3)
+
+
+if __name__ == "__main__":
+    m = FoodMatcher()
+    print(f"食物 {len(m.names)} 种（{sum(len(f['models']) for f in m.foods.values())} 个模型）；新闻参照 {len(m.ref_lean)} 篇\n")
+    if len(sys.argv) > 1:
+        k = {str(a["id"]): a for a in json.load(open(KITCHEN, encoding="utf-8"))["articles"]}
+        bag = [k[i] for i in sys.argv[1:]]
+    else:
+        bag = example_bag()
+    for r in m.match_bag(bag):
+        ar, fr = r["article_rank"], r["food_rank"]
+        print(f"{r['title'][:72]}")
+        print(f"   新闻排名：实体占比 {ar['entity_share']:.0%}  模糊/强化词密度 {ar['hedge_booster_density']:.0%}  字数 {ar['words']:.0%}")
+        print(f"   → {r['food']}{'（撞了，用下一个最近的）' if r['second_choice'] else ''}"
+              f"   食物排名：蛋白质 {fr['protein_share']:.0%}  热量 {fr['kcal_per_g']:.0%}   模型 {r['model']}（{r['weight_g']:g} g）\n")
