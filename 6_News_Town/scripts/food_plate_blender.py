@@ -15,6 +15,8 @@
 后台测试（在 6_News_Town 文件夹里）：
     /Applications/Blender.app/Contents/MacOS/Blender -b -P scripts/food_plate_blender.py -- <输出.png> <新闻 id> [<新闻 id> ...]
     /Applications/Blender.app/Contents/MacOS/Blender -b -P scripts/food_plate_blender.py -- --dish <输出.png> <新闻 id> ...
+    /Applications/Blender.app/Contents/MacOS/Blender -b -P scripts/food_plate_blender.py -- --glb <输出文件夹> <新闻 id> ...
+      （一盘菜 + 给网页用的 dish.glb：减面、贴图 ≤ 1024，只含盘子和食物；另存 dish.png、matches.json）
 """
 
 import math, sys
@@ -383,8 +385,53 @@ def build_dish(matches, style="heap"):
     return sc, sizes, plate_r
 
 
+# ---------------- 给网页用：导出 glb ----------------
+
+TRIS_PER_PIECE, TRIS_MAX, TEX_MAX = 20_000, 300_000, 1024     # 每块约 2 万三角面、整盘 ≤ 30 万、贴图 ≤ 1024
+
+
+def tri_count(ob):
+    ob.data.calc_loop_triangles()
+    return len(ob.data.loop_triangles)
+
+
+def export_glb(path, n_pieces):
+    """只导出盘子和食物（桌子、卡片、灯、相机由网页的 town_style.js 负责）。
+    导出前减面、把贴图缩到 TEX_MAX 以内；单位米，y 轴朝上（glTF 规定，导出器自动转换）。
+    返回导出的三角面数。注意：会改动场景，要在渲染 PNG 之后再调用。"""
+    food = [o for o in bpy.context.scene.objects if o.type == "MESH" and o.name not in ("Plate", "Table", "Floor", "BackWall", "Card")]
+    budget = min(TRIS_PER_PIECE * n_pieces, TRIS_MAX - 5_000)   # 盘子约 2000 面，留点余量
+    total = sum(tri_count(o) for o in food)
+    if total > budget:
+        for o in food:
+            d = o.modifiers.new("decimate", "DECIMATE")
+            d.ratio = budget / total
+            with bpy.context.temp_override(object=o, active_object=o):
+                bpy.ops.object.modifier_apply(modifier=d.name)
+    for img in bpy.data.images:                                 # 贴图缩小（导出时按 JPEG 重新压缩）
+        w, h = img.size
+        if max(w, h) > TEX_MAX:
+            k = TEX_MAX / max(w, h)
+            img.scale(max(1, round(w * k)), max(1, round(h * k)))
+    keep = food + [o for o in bpy.context.scene.objects if o.name == "Plate"]
+    bpy.ops.object.select_all(action="DESELECT")
+    for o in keep:
+        o.select_set(True)
+    bpy.ops.export_scene.gltf(filepath=str(path), export_format="GLB", use_selection=True,
+                              export_image_format="JPEG", export_apply=True,
+                              export_cameras=False, export_lights=False)
+    return sum(tri_count(o) for o in keep)
+
+
 if __name__ == "__main__" and "--" in sys.argv:
     args = sys.argv[sys.argv.index("--") + 1:]
+    # --glb <文件夹>：一盘菜，输出 dish.png（渲染图）+ dish.glb（给网页）+ matches.json（配对结果）
+    glb_dir = None
+    if "--glb" in args:
+        i = args.index("--glb")
+        glb_dir = Path(args[i + 1]); del args[i:i + 2]
+        glb_dir.mkdir(parents=True, exist_ok=True)
+        args = ["--dish", str(glb_dir / "dish.png")] + [a for a in args if a != "--dish"]
     one_dish = "--dish" in args or "--spread" in args          # --dish：堆成一个实体；--spread：一盘里分开摆
     style = "spread" if "--spread" in args else "heap"
     args = [a for a in args if a not in ("--dish", "--spread")]
@@ -403,3 +450,8 @@ if __name__ == "__main__" and "--" in sys.argv:
     for m, s in zip(matches, sizes):
         print(f"[摆盘] {m['title'][:50]} → {m['food']} {m['weight_g']:g} g，尺寸 {s} cm")
     print("[摆盘] 已保存", out)
+    if glb_dir:
+        import json
+        json.dump(matches, open(glb_dir / "matches.json", "w", encoding="utf-8"), ensure_ascii=False, indent=1)
+        tris = export_glb(glb_dir / "dish.glb", len(matches))
+        print(f"[摆盘] 已导出 {glb_dir / 'dish.glb'}：{tris} 三角面，{(glb_dir / 'dish.glb').stat().st_size / 1e6:.1f} MB")
