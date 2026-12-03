@@ -3,10 +3,13 @@
 // 操作：点一下画面锁定鼠标 → 鼠标左右移动转镜头方向；W/A/S/D（或方向键）走路；走到站点附近出现提示，按 E 进入；
 //       在站点里按 W/A/S/D 或 Esc 离开，镜头缓动回小人身后。
 // 镜头：在小人身后约 4 m、高 2.2 m，看向小人头部前方，视角 50°；跟随有缓动；离墙太近就往小人身边拉近，不穿墙。
-// 站点：每个站点提供 { point(), radius, prompt, shot(camera) → {position, lookAt}, start?(), stop?(), done?(), message? }
+// 站点：每个站点提供 { id, point(), radius, prompt, shot(camera) → {position, lookAt}, start?(bag), stop?(), done?(), message? }
 //       这和电视、餐厅、服装店、剧院约定的"机位 + 触发点 + 开始"三件套是同一种形式。
+//       另外两个街道自己加的开关：needsBag（袋子里不到 2 篇不让进，提示先去报刊亭）、
+//       stayOnMove（在站点里按 W/A/S/D 不离开，比如报刊亭要打字搜索；只能 Esc 或站点自己结束）。
+//       start(bag) 的 bag = 购物袋里新闻 id 的数组（复制一份，店里改它不影响袋子）。
 //
-//   const tp = new ThirdPerson({ camera, player, dom: renderer.domElement, walkable, cameraFree, stations, hud });
+//   const tp = new ThirdPerson({ camera, player, dom: renderer.domElement, walkable, cameraFree, stations, hud, bag });
 //   每帧：tp.update(dt)
 
 import * as THREE from "three";
@@ -14,9 +17,9 @@ import * as THREE from "three";
 const UP = new THREE.Vector3(0, 1, 0);
 
 export class ThirdPerson {
-  constructor({ camera, player, dom, walkable, cameraFree, stations = [], hud = null,
+  constructor({ camera, player, dom, walkable, cameraFree, stations = [], hud = null, bag = null,
                 distance = 4, height = 2.2, speed = 3.2 }) {
-    Object.assign(this, { camera, player, dom, walkable, cameraFree, stations, hud, distance, height, speed });
+    Object.assign(this, { camera, player, dom, walkable, cameraFree, stations, hud, bag, distance, height, speed });
     this.yaw = Math.PI;                    // 镜头朝向（0 = 看向 +z）；出发时看向 -z（往镇子里）
     this.keys = new Set();
     this.mode = "walk";                    // walk 在街上走 / station 在站点里
@@ -44,10 +47,11 @@ export class ThirdPerson {
       if (document.pointerLockElement === this.dom || dragging) this.yaw -= e.movementX * 0.0025;   // 只转镜头方向，不转场景
     });
     addEventListener("keydown", e => {
+      if (e.target && e.target.closest && e.target.closest("input, textarea") && e.key !== "Escape") return;   // 在输入框里打字
       const k = e.key.toLowerCase();
       if (["w", "a", "s", "d", "arrowup", "arrowdown", "arrowleft", "arrowright"].includes(k)) {
         this.keys.add(k);
-        if (this.mode === "station") this.leave();
+        if (this.mode === "station" && !this.active.stayOnMove) this.leave();
         e.preventDefault();
       }
       if (k === "e" && this.mode === "walk" && this.near) this.enter(this.near);   // 在这次按键里调用 start（浏览器才允许出声）
@@ -81,11 +85,15 @@ export class ThirdPerson {
   }
 
   enter(st) {
+    if (st.needsBag && !(this.bag && this.bag.ready)) {          // 袋子不够：不进，提示先去报刊亭
+      if (this.hud && this.hud.flash) this.hud.flash("Pick 2–8 stories at the news kiosk first");
+      return;
+    }
     this.mode = "station";
     this.active = st;
     this.keys.clear();
     if (document.pointerLockElement) document.exitPointerLock();
-    if (st.start) st.start();
+    if (st.start) st.start(this.bag ? [...this.bag.ids] : []);
     this.shot = st.shot(this.camera);
     this.player.walking = false;
     if (!st.keepPlayer) this._fadePlayer(false);

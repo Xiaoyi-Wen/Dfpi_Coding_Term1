@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>News Town · Kiosk test</title>
+<style>
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #F6E7DC; }
+  canvas { display: block; }
+  .panel { position: fixed; color: #2E3A59; font: 15px/1.45 Georgia, serif;
+           background: rgba(244,235,221,.92); border: 1px solid #2E3A59; padding: 8px 14px; }
+  #note { left: 16px; bottom: 14px; max-width: 46ch; }
+  #note button { font: 15px "DM Serif Display", Georgia, serif; color: #2E3A59; background: #A8D5BA;
+                 border: 1px solid #2E3A59; padding: 4px 12px; cursor: pointer; margin-top: 6px; }
+</style>
+<!-- three.js 用项目 5 的那份（r170）。从仓库根目录起网页服务：python3 -m http.server -->
+<script type="importmap">{"imports": {"three": "../../5_News_Dance/web/three.module.min.js"}}</script>
+</head>
+<body>
+<div id="note" class="panel">Kiosk test · pick 2–8 of today's stories into the bag.<br>
+  <span id="out">Bag is empty.</span><br><button id="openBtn">Open the kiosk</button></div>
+<script type="module">
+import * as THREE from "three";
+import * as S from "./lib/town_style.js";
+import { makeKiosk } from "./street/buildings.js";
+import { Player } from "./street/player.js";
+import { loadNews, Bag, NewsStand } from "./street/news_stand.js";
+
+await S.fontsReady();
+const renderer = S.makeRenderer();
+const scene = new THREE.Scene();
+S.setupScene(scene);
+const camera = S.makeCamera();
+S.onResize(renderer, camera);
+
+const ground = new THREE.Mesh(new THREE.PlaneGeometry(30, 30), S.mat.ground(8, 8));
+ground.rotation.x = -Math.PI / 2; ground.receiveShadow = true;
+scene.add(ground);
+
+const news = await loadNews("../raw/");
+const kiosk = makeKiosk({ sub: `news kiosk · ${news.stacks.today.length} stories today` });
+scene.add(kiosk.group);
+const player = new Player();
+player.group.position.set(-1.6, 0, 1.6);
+player.group.rotation.y = 0.5;
+scene.add(player.group);
+
+// 镜头：和街上报刊亭站点的机位一样（亭子正前方），亭子偏左，右边留给面板
+camera.position.set(2.2, 2.3, 6.6);
+camera.lookAt(2.2, 2.1, -0.9);
+
+const bag = new Bag();
+const stand = new NewsStand({ news, bag });
+const $ = id => document.getElementById(id);
+bag.onChange(ids => {
+  player.setBag(ids.length);
+  $("out").textContent = ids.length ? `Bag · ${ids.length}: ${ids.join(", ")}` : "Bag is empty.";
+});
+$("openBtn").onclick = () => stand.open();
+addEventListener("keydown", e => { if (e.key === "Escape") stand.close(); });
+stand.open();
+
+const clock = new THREE.Clock();
+renderer.setAnimationLoop(() => {
+  const dt = Math.min(clock.getDelta(), 0.05);
+  if (stand.finished) { stand.close(); stand.finished = false; $("out").textContent = `Bag taken · start(bag) gets [${bag.ids.join(", ")}]`; }
+  player.update(dt);
+  renderer.render(scene, camera);
+});
+window.__kiosk = { news, bag, stand };
+</script>
+</body>
+</html>

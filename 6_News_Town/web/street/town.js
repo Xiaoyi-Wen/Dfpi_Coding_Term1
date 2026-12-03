@@ -30,7 +30,8 @@ function placeSide(obj, side, z, x = 8) {
 }
 const worldOf = (obj, local) => { obj.group.updateWorldMatrix(true, false); return local.clone().applyMatrix4(obj.group.matrixWorld); };
 
-export function buildTown(scene, { tv = null } = {}) {
+// news / stand：报刊亭的今日报纸和挑选面板（street/news_stand.js）；读不到时报刊亭只显示一句说明
+export function buildTown(scene, { tv = null, news = null, stand = null } = {}) {
   const root = new THREE.Group();
   root.name = "town";
   scene.add(root);
@@ -58,14 +59,16 @@ export function buildTown(scene, { tv = null } = {}) {
   // ---------- 第一对：报刊亭（左）+ 电器行橱窗（右）----------
   const kioskBack = placeSide(makeFacade({ color: S.PALETTE.cream, plain: true, height: 6.2 }), -1, 4);
   root.add(kioskBack.group);
-  const kiosk = makeKiosk({});
+  const kiosk = makeKiosk(news ? { sub: `news kiosk · ${news.stacks.today.length} stories today` } : {});
   kiosk.group.position.set(-6.2, 0, 4); kiosk.group.rotation.y = Math.PI / 2; root.add(kiosk.group);
   boxes.push({ x0: -8, x1: -4.6, z0: 1.9, z1: 6.1 });
   stations.push({
     id: "kiosk", label: "Today's Papers", prompt: "Press E · pick today's papers",
     point: () => worldOf(kiosk, new THREE.Vector3(0, 0, 1.7)).setY(0), radius: 1.8,
-    shot: () => ({ position: worldOf(kiosk, new THREE.Vector3(0, 1.75, 4.6)), lookAt: worldOf(kiosk, new THREE.Vector3(0, 1.45, -0.9)) }),
-    message: "The news kiosk — picking stories into your bag comes in the next step.",
+    // 机位：亭子正前方，往右偏一点，让亭子在画面左边、右边留给挑选面板
+    shot: () => ({ position: worldOf(kiosk, new THREE.Vector3(1.8, 2.2, 6.2)), lookAt: worldOf(kiosk, new THREE.Vector3(1.8, 2.0, -0.9)) }),
+    ...(stand ? { start: () => stand.open(), stop: () => stand.close(), done: () => stand.finished, stayOnMove: true }
+              : { message: "The news kiosk — today's papers could not be loaded." }),
   });
 
   const elec = placeSide(makeFacade({ name: "Radio & Television", sub: "electrical shop", color: S.SHOP.plaza,
@@ -99,22 +102,26 @@ export function buildTown(scene, { tv = null } = {}) {
   for (const s of shops) {
     const f = placeSide(makeFacade({ name: s.name, sub: s.sub, color: s.color }), s.side, -12);
     root.add(f.group);
-    stations.push({
-      id: s.id, label: s.name, prompt: s.prompt, message: s.message,
+    const st = {
+      id: s.id, label: s.name, prompt: s.prompt, message: s.message, needsBag: true,
+      start: (bag) => { st.message = `${s.message} Your bag: ${bag.length} stories.`; },   // 占位：等各店交站点模块
       point: () => worldOf(f, new THREE.Vector3(0, 0, 1.4)).setY(0), radius: 1.8,
       shot: () => ({ position: worldOf(f, new THREE.Vector3(0, 2.4, 7.5)), lookAt: worldOf(f, new THREE.Vector3(0, 2.6, 0)) }),
-    });
+    };
+    stations.push(st);
   }
 
   // ---------- 尽头：剧院 + 广场两边的配楼 ----------
   const theatre = makeTheatre({});
   theatre.group.position.set(0, 0, -31); root.add(theatre.group);
-  stations.push({
-    id: "theatre", label: "News Ball", prompt: "Press E · enter the theatre",
-    message: "News Ball — tonight's dancers are rehearsing (theatre team).",
+  const theatreMsg = "News Ball — tonight's dancers are rehearsing (theatre team).";
+  const theatreSt = {
+    id: "theatre", label: "News Ball", prompt: "Press E · enter the theatre", message: theatreMsg, needsBag: true,
+    start: (bag) => { theatreSt.message = `${theatreMsg} Your bag: ${bag.length} stories.`; },   // 占位
     point: () => new THREE.Vector3(0, 0, -28.6), radius: 2.2,
     shot: () => ({ position: new THREE.Vector3(0, 3.2, -17), lookAt: new THREE.Vector3(0, 4.6, -31) }),
-  });
+  };
+  stations.push(theatreSt);
   boxes.push({ x0: -5.6, x1: 5.6, z0: -31.5, z1: -29.9 });     // 台阶前沿
   for (const sx of [-1, 1]) {
     const f = makeFacade({ color: S.PALETTE.cream, plain: true, height: 7, width: 9, pediment: true });
