@@ -1,0 +1,20 @@
+话题,篇数,判对,一致率,最常被认成
+Agents,67,42,0.627,Launches
+Funding,58,44,0.759,Deals
+Safety,55,34,0.618,Models
+Models,49,36,0.735,Agents
+Launches,48,23,0.479,Agents
+Devices,26,20,0.769,Agents
+Deals,24,13,0.542,Funding
+Security,21,12,0.571,Safety
+Revenue,15,10,0.667,Funding
+Consumer apps,13,2,0.154,Launches
+Policy,13,3,0.231,Safety
+Data centers,12,10,0.833,Models
+IPO,9,7,0.778,Safety
+Coding,6,2,0.333,Launches
+Exec moves,6,2,0.333,Deals
+Chips,3,0,0.0,Devices
+Jobs,3,1,0.333,Deals
+Creators,3,2,0.667,Exec moves
+China,1,0,0.0,Policy
