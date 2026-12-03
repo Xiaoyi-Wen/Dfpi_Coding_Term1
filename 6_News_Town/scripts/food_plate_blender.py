@@ -1,0 +1,344 @@
+"""
+餐厅 · Blender 摆盘
+================================================
+把 food_match.py 配好的食物摆到桌上：每篇新闻一个盘子，盘里是配到的那一块真实扫描的食物。
+
+  - 食物按营养表里的**真实重量**缩放：假设密度约 1 g/cm³，把模型缩放到体积 = 重量（cm³），
+    所以 133 g 的鸡腿真的比 32 g 的大，6 g 的薯条就只有一根。
+  - 有的模型扫描时是竖着的，自动把最薄的方向转成竖直，让食物平躺。
+  - 两种摆法：
+      一桌（build_table）：每篇一个直径 26 cm 的白瓷盘，排成一排，盘前立一张卡片写标题；
+      一盘菜（build_dish）：所有食物摆进同一个盘子。从最大的一块开始，每块放在离盘心最近、
+                           又不和别的重叠的位置；盘子按需要放大（盘沿宽度不变），盘前一张卡片列出每篇新闻。
+  - 扫描模型自带贴图，只加一点自发光，让颜色接近原照片。
+
+后台测试（在 6_News_Town 文件夹里）：
+    /Applications/Blender.app/Contents/MacOS/Blender -b -P scripts/food_plate_blender.py -- <输出.png> <新闻 id> [<新闻 id> ...]
+    /Applications/Blender.app/Contents/MacOS/Blender -b -P scripts/food_plate_blender.py -- --dish <输出.png> <新闻 id> ...
+"""
+
+import math, sys
+from pathlib import Path
+
+import bpy, bmesh
+from mathutils import Matrix, Vector
+
+
+def _script_dir(name):
+    """找到本脚本所在的文件夹：优先 __file__，否则从 Blender 文本编辑器里打开的同名文件推出来。"""
+    f = globals().get("__file__")
+    if f and Path(f).is_file():
+        return Path(f).resolve().parent
+    for t in bpy.data.texts:
+        if t.filepath and Path(bpy.path.abspath(t.filepath)).name == name:
+            return Path(bpy.path.abspath(t.filepath)).resolve().parent
+    raise RuntimeError(f"找不到 {name} 所在的文件夹：请在 Blender → Scripting 里用 Open 打开磁盘上的 {name} 再运行")
+
+
+SCRIPTS = _script_dir("food_plate_blender.py")
+sys.path.insert(0, str(SCRIPTS))
+from food_match import FoodMatcher, FOOD_DIR          # noqa: E402
+
+PLATE_R, PLATE_TOP = 0.13, 0.010       # 盘子半径 13 cm；盘心表面高 1 cm（单位：米）
+GAP = 0.34                              # 盘子之间的距离
+DENSITY = 1.0                           # g/cm³，食物大致和水一样重
+# 盘子的剖面（半径, 高度），从盘心表面 → 盘沿 → 盘底，绕中轴转一圈就是盘子
+PLATE_PROFILE = [(0, .010), (.080, .010), (.098, .013), (.120, .021), (.130, .023), (.131, .021),
+                 (.122, .018), (.100, .010), (.085, .002), (.080, 0), (0, 0)]
+
+
+def material(name, color, rough=0.5):
+    m = bpy.data.materials.new(name)
+    m.use_nodes = True
+    b = m.node_tree.nodes["Principled BSDF"]
+    b.inputs["Base Color"].default_value = (*color, 1)
+    b.inputs["Roughness"].default_value = rough
+    return m
+
+
+def new_scene():
+    bpy.ops.wm.read_factory_settings(use_empty=True)
+    sc = bpy.context.scene
+    engines = [e.identifier for e in bpy.types.RenderSettings.bl_rna.properties["engine"].enum_items]
+    sc.render.engine = next((e for e in engines if "EEVEE" in e), "CYCLES")
+    sc.view_settings.view_transform = "AgX"          # 高光柔和，不会一片死白
+    sc.world = bpy.data.worlds.new("world")
+    sc.world.use_nodes = True
+    sc.world.node_tree.nodes["Background"].inputs["Color"].default_value = (0.05, 0.04, 0.035, 1)
+    sc.world.node_tree.nodes["Background"].inputs["Strength"].default_value = 1.0
+    return sc
+
+
+def wood_material():
+    """木纹桌面：用 Wave 纹理画出木纹，深浅两种棕色"""
+    m = material("table", (0.25, 0.13, 0.06), 0.55)
+    nt = m.node_tree
+    coord = nt.nodes.new("ShaderNodeTexCoord")
+    wave = nt.nodes.new("ShaderNodeTexWave")
+    nt.links.new(coord.outputs["Object"], wave.inputs["Vector"])     # 按真实尺寸（米）铺木纹
+    wave.bands_direction = "Y"                                      # 木纹沿桌子长边
+    wave.inputs["Scale"].default_value = 8.0
+    wave.inputs["Distortion"].default_value = 2.5
+    wave.inputs["Detail"].default_value = 4.0
+    ramp = nt.nodes.new("ShaderNodeValToRGB")
+    ramp.color_ramp.elements[0].color = (0.20, 0.10, 0.045, 1)
+    ramp.color_ramp.elements[1].color = (0.28, 0.15, 0.07, 1)
+    nt.links.new(wave.outputs["Fac"], ramp.inputs["Fac"])
+    nt.links.new(ramp.outputs["Color"], nt.nodes["Principled BSDF"].inputs["Base Color"])
+    return m
+
+
+def add_table(sc, length):
+    bpy.ops.mesh.primitive_plane_add(size=1)
+    t = bpy.context.object
+    t.name = "Table"
+    t.scale = (length + 3, 3, 1)                     # 桌面做大一些，镜头里看不到边
+    bpy.ops.object.transform_apply(location=False, rotation=False, scale=True)
+    t.data.materials.append(wood_material())
+    return t
+
+
+def add_plate(x, radius=PLATE_R):
+    """按剖面绕中轴转一圈做出带盘沿的盘子；radius 大于 13 cm 时只把平底拉大，盘沿宽度不变"""
+    grow = radius - PLATE_R
+    bm = bmesh.new()
+    vs = [bm.verts.new((r * (0.080 + grow) / 0.080 if r <= 0.080 else r + grow, 0, z)) for r, z in PLATE_PROFILE]
+    es = [bm.edges.new((a, b)) for a, b in zip(vs, vs[1:])]
+    bmesh.ops.spin(bm, geom=vs + es, cent=(0, 0, 0), axis=(0, 0, 1), angle=math.tau, steps=96, use_merge=True)
+    bmesh.ops.remove_doubles(bm, verts=bm.verts, dist=1e-5)
+    me = bpy.data.meshes.new("Plate"); bm.to_mesh(me); bm.free()
+    for poly in me.polygons:
+        poly.use_smooth = True
+    p = bpy.data.objects.new("Plate", me)
+    bpy.context.scene.collection.objects.link(p)
+    p.location = (x, 0, 0)
+    p.data.materials.append(bpy.data.materials.get("plate") or material("plate", (0.95, 0.94, 0.92), 0.2))
+    return p
+
+
+def wrap(text, width):
+    lines, line = [], ""
+    for w in text.split():
+        if len(line) + len(w) + 1 > width and line:
+            lines.append(line); line = w
+        else:
+            line = (line + " " + w).strip()
+    return lines + [line]
+
+
+def add_card(match, x):
+    """盘子前面立一张小卡片：新闻标题 + 配到的食物和重量"""
+    y = -PLATE_R - 0.05
+    tilt = math.radians(70)
+    bpy.ops.mesh.primitive_cube_add(size=1, location=(x, y, 0.028))
+    card = bpy.context.object
+    card.name = "Card"
+    card.scale = (0.17, 0.002, 0.06); card.rotation_euler = (tilt - math.pi / 2, 0, 0)
+    card.data.materials.append(bpy.data.materials.get("card") or material("card", (0.96, 0.94, 0.88), 0.7))
+    title = "\n".join(wrap(match["title"], 27)[:3])
+    food = f"{match['food'].replace('-', ' ')} · {match['weight_g']:g} g"
+    for i, (body, size, color) in enumerate(((title, 0.0105, (0.02, 0.015, 0.01)), (food, 0.0095, (0.45, 0.06, 0.03)))):
+        cu = bpy.data.curves.new(f"cardtext{i}", "FONT")
+        cu.body = body; cu.size = size; cu.align_x = "CENTER"; cu.align_y = "TOP"
+        t = bpy.data.objects.new(f"CardText{i}", cu)
+        bpy.context.scene.collection.objects.link(t)
+        t.rotation_euler = (tilt, 0, 0)
+        # 文字贴在卡片正面：沿卡片斜面往上排
+        up = Vector((0, math.cos(tilt), math.sin(tilt)))
+        normal = Vector((0, -math.sin(tilt), math.cos(tilt)))
+        top = Vector((x, y, 0.028)) + up * (0.024 if i == 0 else -0.016) + normal * 0.0015
+        t.location = top
+        t.data.materials.append(bpy.data.materials.get(f"ink{i}") or material(f"ink{i}", color, 0.8))
+    return card
+
+
+def mesh_volume_m3(ob):
+    bm = bmesh.new()
+    bm.from_mesh(ob.data)
+    bm.transform(ob.matrix_world)
+    v = abs(bm.calc_volume(signed=False))
+    bm.free()
+    return v
+
+
+def add_food(match, x, y=0.0):
+    """导入一块食物，按真实重量缩放，平躺着放在 (x, y)；返回物体、尺寸（cm）、占地半径（m）"""
+    before = set(bpy.data.objects)
+    bpy.ops.wm.obj_import(filepath=str(FOOD_DIR / match["model"]))
+    ob = next(o for o in bpy.data.objects if o not in before)
+    ob.name = f"{match['food']}_{match['id']}"
+    bpy.context.view_layer.update()
+    v = mesh_volume_m3(ob)
+    pts = [ob.matrix_world @ Vector(c) for c in ob.bound_box]
+    box = Vector([max(p[k] for p in pts) - min(p[k] for p in pts) for k in range(3)])
+    if v <= 0:                                     # 扫描模型不封闭时体积算不准，退回用外框体积的一半
+        v = box.x * box.y * box.z * 0.5
+    target = match["weight_g"] / DENSITY * 1e-6    # cm³ → m³
+    s = (target / v) ** (1 / 3)
+    ob.scale = [c * s for c in ob.scale]
+    # 有的模型扫描时是竖着放的（薯条、切开的肉饼）：把最薄的方向转成竖直，让它平躺在盘里
+    thin = min(range(3), key=lambda k: box[k])
+    bpy.context.view_layer.update()                # 先让缩放生效，再旋转
+    if thin == 0:
+        ob.matrix_world = Matrix.Rotation(math.pi / 2, 4, "Y") @ ob.matrix_world
+    elif thin == 1:
+        ob.matrix_world = Matrix.Rotation(math.pi / 2, 4, "X") @ ob.matrix_world
+    bpy.context.view_layer.update()
+    pts = [ob.matrix_world @ Vector(c) for c in ob.bound_box]
+    lo = Vector([min(p[k] for p in pts) for k in range(3)]); hi = Vector([max(p[k] for p in pts) for k in range(3)])
+    ob.location += Vector((x - (lo.x + hi.x) / 2, y - (lo.y + hi.y) / 2, PLATE_TOP - lo.z))
+    for slot in ob.material_slots:                 # 扫描贴图里已有光照，加一点自发光让颜色接近原照片
+        m = slot.material
+        if m and m.use_nodes:
+            nt = m.node_tree
+            tex = next((n for n in nt.nodes if n.type == "TEX_IMAGE"), None)
+            bsdf = next((n for n in nt.nodes if n.type == "BSDF_PRINCIPLED"), None)
+            if tex and bsdf:
+                nt.links.new(tex.outputs["Color"], bsdf.inputs["Emission Color"])
+                bsdf.inputs["Emission Strength"].default_value = 0.15
+    size_cm = [round((hi[k] - lo[k]) * 100, 1) for k in range(3)]
+    footprint = max(hi.x - lo.x, hi.y - lo.y) / 2         # 占地半径：外框长边的一半
+    return ob, size_cm, footprint
+
+
+def add_camera_and_light(sc, n, half=None, cx=None, elev_deg=35, target_y=-0.05):
+    cx = (n - 1) * GAP / 2 if cx is None else cx
+    cam = bpy.data.objects.new("Camera", bpy.data.cameras.new("Camera"))
+    sc.collection.objects.link(cam)
+    cam.data.lens = 50
+    half = half or (n - 1) * GAP / 2 + PLATE_R + 0.06      # 画面要装下的半宽
+    dist = max(0.55, half / math.tan(math.atan(18 / 50)) * 1.05)
+    elev = math.radians(elev_deg)
+    cam.location = (cx, target_y - dist * math.cos(elev), dist * math.sin(elev))
+    target = bpy.data.objects.new("CamTarget", None)
+    sc.collection.objects.link(target)
+    target.location = (cx, target_y, 0.02)
+    c = cam.constraints.new("TRACK_TO"); c.target = target
+    c.track_axis = "TRACK_NEGATIVE_Z"; c.up_axis = "UP_Y"
+    sc.camera = cam
+    key = bpy.data.objects.new("Key", bpy.data.lights.new("Key", "AREA"))
+    sc.collection.objects.link(key)
+    key.data.energy = 10 * n; key.data.size = 0.6 + 0.3 * n
+    key.location = (cx - 0.3, -0.5, 1.1); key.rotation_euler = (math.radians(30), math.radians(-15), 0)
+    fill = bpy.data.objects.new("Fill", bpy.data.lights.new("Fill", "AREA"))
+    sc.collection.objects.link(fill)
+    fill.data.energy = 3 * n; fill.data.size = 1.5
+    fill.location = (cx + 0.6, 0.6, 0.8); fill.rotation_euler = (math.radians(-45), math.radians(35), 0)
+
+
+def build_table(matches):
+    """matches = FoodMatcher().match_bag(...) 的结果 → 搭好整桌，返回每盘食物的实际尺寸"""
+    sc = new_scene()
+    n = len(matches)
+    add_table(sc, (n - 1) * GAP + 2 * PLATE_R)
+    sizes = []
+    for i, m in enumerate(matches):
+        x = i * GAP
+        add_plate(x)
+        _, size, _ = add_food(m, x)
+        add_card(m, x)
+        sizes.append(size)
+    bpy.ops.object.select_all(action="DESELECT")
+    bpy.context.view_layer.objects.active = None
+    sc.objects["Table"].location.x = (n - 1) * GAP / 2
+    add_camera_and_light(sc, n)
+    return sc, sizes
+
+
+# ---------------- 一盘菜：所有食物摆进一个大盘子 ----------------
+
+def dish_layout(radii, gap=0.006):
+    """给每块食物找位置：从最大的一块开始，每块放在离盘心最近、又不和已放好的重叠的地方
+    （把每块看成一个圆，半径 = 外框长边的一半）。返回 位置列表、盘子平底需要的半径"""
+    order = sorted(range(len(radii)), key=lambda i: -radii[i])
+    pos = [None] * len(radii)
+    placed = []
+    for i in order:
+        r = radii[i]
+        best = None
+        for step in range(0, 120):                            # 从盘心往外，一圈圈找空位
+            d = step * 0.004
+            for j in range(max(1, int(step * 3))):
+                a = j / max(1, int(step * 3)) * math.tau + 0.7
+                x, y = d * math.cos(a), d * math.sin(a)
+                if all(math.hypot(x - px, y - py) >= r + pr + gap for px, py, pr in placed):
+                    best = (x, y); break
+            if best:
+                break
+        pos[i] = best
+        placed.append((*best, r))
+    xs = [x - r for (x, _), r in zip(pos, radii)] + [x + r for (x, _), r in zip(pos, radii)]
+    ys = [y - r for (_, y), r in zip(pos, radii)] + [y + r for (_, y), r in zip(pos, radii)]
+    cx, cy = (min(xs) + max(xs)) / 2, (min(ys) + max(ys)) / 2
+    pos = [(x - cx, y - cy) for x, y in pos]                  # 整体挪到盘子正中
+    flat = max(math.hypot(*pos[i]) + radii[i] for i in range(len(radii))) + 0.01
+    return pos, flat
+
+
+def add_dish_card(matches, plate_r):
+    """盘子前面一张卡片：每篇新闻一行（食物 · 重量 · 标题）"""
+    lines = [f"{m['food'].replace('-', ' ')} {m['weight_g']:g} g  ·  " +
+             (m["title"] if len(m["title"]) <= 52 else m["title"][:50].rstrip() + "…") for m in matches]
+    tilt = math.radians(35)                                   # 卡片往后躺得更平，不挡住盘子
+    h = 0.02 + 0.0105 * len(lines)
+    y = -plate_r - 0.03 - h / 2 * math.cos(tilt)
+    zc = h / 2 * math.sin(tilt)
+    bpy.ops.mesh.primitive_cube_add(size=1, location=(0, y, zc))
+    card = bpy.context.object
+    card.name = "Card"
+    card.scale = (0.36, 0.002, h); card.rotation_euler = (tilt - math.pi / 2, 0, 0)
+    card.data.materials.append(bpy.data.materials.get("card") or material("card", (0.96, 0.94, 0.88), 0.7))
+    cu = bpy.data.curves.new("cardtext", "FONT")
+    cu.body = "\n".join(lines); cu.size = 0.0082; cu.align_x = "LEFT"; cu.align_y = "TOP"
+    t = bpy.data.objects.new("CardText", cu)
+    bpy.context.scene.collection.objects.link(t)
+    t.rotation_euler = (tilt, 0, 0)
+    up = Vector((0, math.cos(tilt), math.sin(tilt))); normal = Vector((0, -math.sin(tilt), math.cos(tilt)))
+    t.location = Vector((-0.165, y, zc)) + up * (h / 2 - 0.01) + normal * 0.0015
+    t.data.materials.append(bpy.data.materials.get("ink0") or material("ink0", (0.02, 0.015, 0.01), 0.8))
+    return card
+
+
+def build_dish(matches):
+    """所有食物摆进一个盘子，变成一盘菜；返回 场景、每块尺寸、盘子半径"""
+    sc = new_scene()
+    obs, sizes, radii = [], [], []
+    for m in matches:                                         # 先全部导入到原点，量好占地大小
+        ob, size, r = add_food(m, 0.0)
+        obs.append(ob); sizes.append(size); radii.append(r)
+    pos, flat = dish_layout(radii)
+    for ob, (x, y) in zip(obs, pos):
+        ob.location.x += x; ob.location.y += y
+    # 盘子剖面里平底半径 8 cm、盘沿宽 5 cm：平底不够大时只拉大平底
+    plate_r = max(PLATE_R, flat + (PLATE_R - 0.080))
+    add_plate(0.0, plate_r)
+    add_table(sc, 2 * plate_r)
+    card = add_dish_card(matches, plate_r)
+    bpy.ops.object.select_all(action="DESELECT")
+    bpy.context.view_layer.objects.active = None
+    add_camera_and_light(sc, max(2, len(matches) // 2), half=plate_r + 0.06, cx=0.0, elev_deg=50,
+                         target_y=(card.location.y - card.scale.z / 2) / 2)    # 画面中心在盘子和卡片中间
+    return sc, sizes, plate_r
+
+
+if __name__ == "__main__" and "--" in sys.argv:
+    args = sys.argv[sys.argv.index("--") + 1:]
+    one_dish = "--dish" in args                               # 加 --dish：全部摆进一个盘子
+    args = [a for a in args if a != "--dish"]
+    out, ids = args[0], args[1:]
+    import json
+    from food_match import KITCHEN
+    k = {str(a["id"]): a for a in json.load(open(KITCHEN, encoding="utf-8"))["articles"]}
+    matches = FoodMatcher().match_bag([k[i] for i in ids])
+    if one_dish:
+        sc, sizes, plate_r = build_dish(matches)
+        sc.render.resolution_x, sc.render.resolution_y = 1400, 1150
+        print(f"[摆盘] 一盘菜，盘子直径 {plate_r * 200:.0f} cm")
+    else:
+        sc, sizes = build_table(matches)
+        sc.render.resolution_x, sc.render.resolution_y = 700 + 300 * len(ids), 720
+    sc.render.filepath = out
+    bpy.ops.render.render(write_still=True)
+    for m, s in zip(matches, sizes):
+        print(f"[摆盘] {m['title'][:50]} → {m['food']} {m['weight_g']:g} g，尺寸 {s} cm")
+    print("[摆盘] 已保存", out)
