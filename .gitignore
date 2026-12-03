@@ -65,3 +65,5 @@ Workshops/
 
 # ---------- 本地工作说明 ----------
 CLAUDE.local.md
+# Claude 在这台电脑上的本地设置（权限、预览服务器）
+.claude/
