@@ -79,7 +79,6 @@ export function buildTown(scene, { tv = null } = {}) {
       point: () => tv.triggerPoint(), radius: tv.triggerRadius,
       shot: (camera) => tv.watchShot(camera),
       start: () => tv.play(), stop: () => tv.stop(), done: () => tv.state === "done",
-      keepPlayer: true,
     });
   }
 
