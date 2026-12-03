@@ -6,7 +6,7 @@
 多拍几个角度检查（第 3 个参数是存图的文件夹）：
     Blender -b --python scripts/costume_relief_blender.py -- raw/costume_relief/garments.json raw/costume_relief/render.png raw/costume_relief/views
 
-衣服是封闭的整件：正面浮雕 + 镜像背面，在轮廓上接起来（以后能给网页里的人物穿）。
+衣服是封闭的整件：正面浮雕 + 背面（平滑的起伏 + 模糊掉扣子细褶的背面贴图），在轮廓上接起来（以后能给网页里的人物穿）。
 风格按小镇的"粉彩对称"规范：粉色衬底 #E8A5A5、奶白展台 #F4EBDD、淡杏色环境光 #F6E7DC、地面暖灰 #CFC4B8；
 全部哑光、柔光浅阴影；正面居中的固定机位，几件衣服左右对称排开。
 """
@@ -45,6 +45,7 @@ def fabric(name, tex_path):
     nt = mat.node_tree
     img = nt.nodes.new("ShaderNodeTexImage")
     img.image = bpy.data.images.load(str(tex_path))
+    img.image.alpha_mode = "NONE"      # 不用透明度：剪影外透明的像素否则会被当成黑色，在前后接缝上露出一条黑线
     nt.links.new(img.outputs["Color"], nt.nodes["Principled BSDF"].inputs["Base Color"])
     return mat
 
@@ -54,6 +55,7 @@ def relief_mesh(name, grid_file, x0):
     轮廓上的点（剪影外紧挨着的一圈，厚度 0）前后共用；背面用同一张贴图（从背后看就是镜像）。"""
     g = np.load(grid_file)
     z, m, px = g["z"], g["mask"], float(g["px"])
+    zb = g["zb"] if "zb" in g else z                         # 背面的高度（旧文件没有就用正面的）
     h, w = m.shape
     rows = np.where(m.any(1))[0]
     top_cols = np.where(m[rows[0]])[0]
@@ -76,19 +78,25 @@ def relief_mesh(name, grid_file, x0):
                 verts.append((x, -float(z[i, j]), zz)); uvs.append(uv)
                 if m[i, j]:                                  # 剪影里面的点：背面另做一个
                     back[i, j] = len(verts)
-                    verts.append((x, float(z[i, j]), zz)); uvs.append(uv)
+                    verts.append((x, float(zb[i, j]), zz)); uvs.append(uv)
                 else:                                        # 轮廓外紧挨的一圈：厚度 0，前后共用
                     back[i, j] = front[i, j]
                     rim.add(front[i, j])
-    faces = []
+    faces, back_face = [], []
     for i in range(h - 1):
         for j in range(w - 1):
             if m[i:i + 2, j:j + 2].sum() == 0:                 # 四个角至少一个在剪影里才连面，接缝处不留洞
                 continue
             q = (front[i, j], front[i, j + 1], front[i + 1, j + 1], front[i + 1, j])
             b = (back[i, j], back[i + 1, j], back[i + 1, j + 1], back[i, j + 1])   # 背面反过来绕，法线朝外
-            if min(q) >= 0:
-                faces.append(q); faces.append(b)
+            if min(q) < 0:
+                continue
+            # 拆成两个三角形；三个角都在轮廓圈上的三角形前后会重合成两片反向的面（渲染出一条深色接缝），不要
+            for tf, tb in (((q[0], q[1], q[2]), (b[0], b[2], b[3])), ((q[0], q[2], q[3]), (b[0], b[1], b[2]))):
+                if all(v in rim for v in tf):
+                    continue
+                faces.append(tf); faces.append(tb)
+                back_face.extend((False, True))
     me = bpy.data.meshes.new(name)
     me.from_pydata(verts, [], faces)
     me.validate()
@@ -97,6 +105,7 @@ def relief_mesh(name, grid_file, x0):
         for li in poly.loop_indices:
             uv.data[li].uv = uvs[me.loops[li].vertex_index]
         poly.use_smooth = True
+        poly.material_index = int(back_face[poly.index])    # 0 = 正面贴图，1 = 背面贴图
     ob = bpy.data.objects.new(name, me)
     bpy.context.collection.objects.link(ob)
 
@@ -113,7 +122,7 @@ def relief_mesh(name, grid_file, x0):
     vg.add([int(v) for v in sorted(near)], 1.0, "REPLACE")
     sm = ob.modifiers.new("rim_smooth", "SMOOTH")
     sm.vertex_group, sm.factor, sm.iterations = "rim", 0.9, 12
-    return ob, top, float(z[rows[0]].max()), len(faces) * 2
+    return ob, top, float(z[rows[0]].max()), len(faces)
 
 
 def add(prim, mat, **kw):
@@ -188,6 +197,7 @@ def build(items, root):
         x0 = (k - (n - 1) / 2) * SPACING
         ob, top, depth, t = relief_mesh(f"garment_{k}", root / it["grid"], x0)
         ob.data.materials.append(fabric(f"fabric_{k}", root / it["texture"]))
+        ob.data.materials.append(fabric(f"fabric_{k}_back", root / it.get("texture_back", it["texture"])))
         stand(x0, top, depth, cream, navy)
         tris += t
     scene(n)
@@ -222,7 +232,8 @@ if __name__ == "__main__":
     argv = sys.argv[sys.argv.index("--") + 1:]
     src, out = Path(argv[0]).resolve(), Path(argv[1]).resolve()
     items = json.load(open(src))
-    build(items, src.parents[2])                           # raw/costume_relief/garments.json → 6_News_Town/
+    root = next(p for p in src.parents if (p / "scripts").is_dir())   # 往上找到 6_News_Town/
+    build(items, root)
     render(out)
     if len(argv) > 2:                                      # 第 3 个参数：多视角图存到哪个文件夹
         render_views(Path(argv[2]).resolve(), len(items))

@@ -33,6 +33,8 @@ DEPTH_MODEL = "depth-anything/Depth-Anything-V2-Small-hf"
 GARMENT_H = 1.35        # 衣服从肩到下摆的高度（米）
 STEP = 2                # 网格每隔几个像素取一个点（控制面数：每件约 5–10 万个三角面）
 CREAM = "#F4EBDD"       # 展台奶白：衣服不能比它亮
+EDGE_ROUND = 0.03       # 下摆、肩膀边缘收口的圆角半径（米）
+EDGE_BAND = 3           # 贴图最外几圈像素：照片里衣服边上的阴影 / 背景残边，换成往里一点的颜色
 
 
 def _load(name, file):
@@ -42,6 +44,8 @@ def _load(name, file):
     return m
 
 
+# 小样本：--only K 只重做第 K 件（要在载入 3 号脚本之前读：它会清空命令行参数）
+ONLY = int(sys.argv[sys.argv.index("--only") + 1]) if "--only" in sys.argv else None
 C = _load("costume_3d", HERE / "scripts" / "3_costume_3d_test.py")   # news_values()、pick()、profile()、M.silhouette()
 
 
@@ -61,25 +65,46 @@ def relief(img, mask, depth, start):
     m, d, im = m[y0:y1, x0:x1], depth[y0:y1, x0:x1], img[y0:y1, x0:x1]
     px = GARMENT_H / (y1 - y0)                             # 1 个像素 = 多少米
 
-    # 鼓起来：离剪影边缘越远越厚，边缘处是圆的（圆弧截面）
+    # 鼓起来：离剪影左右两边越远越厚（圆弧截面）
+    # 量距离时把下摆和领口往外延长：厚度只跟"左右多宽"有关，下摆、肩膀不会像以前那样一路变薄成"梭子"
     edt = distance_transform_edt(m)
-    R = edt.max()
-    pillow = np.sqrt(np.clip(edt * (2 * R - edt), 0, None)) / R          # 0（边缘）→ 1（最厚处）
-    pillow = pillow * R * px * 0.55
+    ext = m.shape[1]
+    mo = np.vstack([np.repeat(m[:1], ext, 0), m, np.repeat(m[-1:], ext, 0)])
+    edt_side = distance_transform_edt(mo)[ext:ext + m.shape[0]]
+    R = edt_side[m].max()
+    pillow = np.sqrt(np.clip(edt_side * (2 * R - edt_side), 0, None)) * px * 0.55
+    # 下摆、肩膀的边：用约 3 厘米的小圆角收口（以前是整件从中间一路收到 0）
+    rc = EDGE_ROUND / px
+    s = np.clip(edt / rc, 0, 1)
+    pillow = pillow * np.sqrt(1 - (1 - s) ** 2)
     # 深度估计的起伏：只取衣服内部的相对高低，去掉整体倾斜，最多 ±6 厘米
     dm = gaussian_filter(np.where(m, d, np.median(d[m])), 1.5)
     lo, hi = np.percentile(dm[m], [3, 97])
     detail = (np.clip((dm - lo) / max(hi - lo, 1e-6), 0, 1) - 0.5) * 0.12
     z = np.where(m, pillow + detail * np.clip(edt / 6, 0, 1), 0)        # 贴边处不加起伏，边缘保持干净
-    return dict(mask=m, z=z, img=im, px=px, top=y0)
+    # 背面：只要平滑的起伏（照片里的扣子、细褶是正面才有的），不再是正面的镜像
+    zb = np.where(m, pillow + gaussian_filter(detail, 6) * 0.5 * np.clip(edt / 6, 0, 1), 0)
+    return dict(mask=m, z=z, zb=zb, img=im, px=px, top=y0)
 
 
 # ---------- 染色 + 印花 ----------
-def recolor(r, colors, handwriting, file):
+def recolor(r, colors, handwriting, file, back_file=None):
+    from scipy.ndimage import distance_transform_edt, gaussian_filter
     im = r["img"].astype(float) / 255
     m = r["mask"]
     L = im @ np.array([0.299, 0.587, 0.114])                # 照片的明暗
     L = L / max(np.percentile(L[m], 92), 1e-6)
+    # 最外几圈像素常是照片里的边缘阴影或背景残边（侧面接缝那条深线），换成往里一点的明暗
+    inner = distance_transform_edt(m) > EDGE_BAND
+    _, (iy, ix) = distance_transform_edt(~inner, return_indices=True)
+    L = L[iy, ix]
+    _paint(m, L, colors, handwriting, file)
+    if back_file:                                           # 背面：明暗大幅模糊，只留大的起伏，没有扣子、细褶
+        Lb = gaussian_filter(np.where(inner, L, np.median(L[m])), 8)
+        _paint(m, Lb, colors, handwriting, back_file)
+
+
+def _paint(m, L, colors, handwriting, file):
     shade = np.clip(0.45 + 0.55 * L, 0, 1.08)[..., None]   # 保留褶皱阴影，但不会黑成一片
 
     h, w = m.shape
@@ -113,12 +138,18 @@ def recolor(r, colors, handwriting, file):
 
 
 def main():
+    # 小样本：python scripts/4_costume_relief_test.py --only 2  → 只重做第 3 件，结果放 raw/costume_relief/only_2/，旧结果不动
+    only = ONLY
+    work = WORK / f"only_{only}" if only is not None else WORK
+    work.mkdir(parents=True, exist_ok=True)
     from transformers import pipeline
     from ultralytics import SAM
     sam = SAM(str(C.M.SAM_WEIGHTS))
     depth_pipe = pipeline("depth-estimation", model=DEPTH_MODEL)
     items = []
     for k, (news, g) in enumerate(C.pick()):
+        if only is not None and k != only:
+            continue
         path = C.M.IMG_DIR / f"met_{g['id']}.jpg"
         photo = Image.open(path).convert("RGB")
         mask = C.M.silhouette(sam, path)
@@ -127,26 +158,32 @@ def main():
         if depth.shape != mask.shape:
             depth = np.array(Image.fromarray(depth.astype(np.float32)).resize(photo.size, Image.BILINEAR))
         r = relief(np.asarray(photo), mask, depth, cut[0])
-        tex = WORK / f"garment_{k}.png"
-        recolor(r, news["palette"], news["handwriting"], tex)
-        grid = WORK / f"garment_{k}.npz"
-        np.savez_compressed(grid, z=r["z"][::STEP, ::STEP].astype(np.float32), mask=r["mask"][::STEP, ::STEP],
+        tex, tex_b = work / f"garment_{k}.png", work / f"garment_{k}_back.png"
+        recolor(r, news["palette"], news["handwriting"], tex, tex_b)
+        grid = work / f"garment_{k}.npz"
+        np.savez_compressed(grid, z=r["z"][::STEP, ::STEP].astype(np.float32),
+                            zb=r["zb"][::STEP, ::STEP].astype(np.float32), mask=r["mask"][::STEP, ::STEP],
                             px=r["px"] * STEP)
         items.append(dict(news_id=news["id"], title=news["title"], hedge_density=news["hedge_density"],
                           hedge_rank=news["hedge_rank"], colors=news["palette"], garment_id=g["id"],
                           garment_date=g["date"], bulge=float(g["bulge"]), met_image=str(path.relative_to(HERE)),
-                          grid=str(grid.relative_to(HERE)), texture=str(tex.relative_to(HERE))))
+                          grid=str(grid.relative_to(HERE)), texture=str(tex.relative_to(HERE)),
+                          texture_back=str(tex_b.relative_to(HERE))))
         print(f"  {k + 1}. 排名 {news['hedge_rank']:.0%} → 膨胀度 {float(g['bulge']):.2f}  网格 {r['z'][::STEP, ::STEP].shape}  {news['title'][:50]}")
-    json.dump(items, open(WORK / "garments.json", "w"), ensure_ascii=False, indent=1)
+    json.dump(items, open(work / "garments.json", "w"), ensure_ascii=False, indent=1)
 
     print("Blender 后台渲染……")
-    render = WORK / "render.png"
-    res = subprocess.run([BLENDER, "-b", "--python", str(HERE / "scripts" / "costume_relief_blender.py"), "--",
-                          str(WORK / "garments.json"), str(render)], capture_output=True, text=True)
+    render = work / "render.png"
+    cmd = [BLENDER, "-b", "--python", str(HERE / "scripts" / "costume_relief_blender.py"), "--",
+           str(work / "garments.json"), str(render)]
+    if only is not None:
+        cmd.append(str(work / "views"))                    # 小样本：顺便出多角度图
+    res = subprocess.run(cmd, capture_output=True, text=True)
     if res.returncode or not render.exists():
         print(res.stdout[-3000:], res.stderr[-3000:])
         raise SystemExit("Blender 渲染失败")
-    sheet(items, render)
+    if only is None:
+        sheet(items, render)
 
 
 def sheet(items, render):
