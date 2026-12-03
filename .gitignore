@@ -67,3 +67,5 @@ Workshops/
 CLAUDE.local.md
 # Claude 在这台电脑上的本地设置（权限、预览服务器）
 .claude/
+# 各会话的交接文档（只在本机用，不进仓库）
+docs/handoff/
