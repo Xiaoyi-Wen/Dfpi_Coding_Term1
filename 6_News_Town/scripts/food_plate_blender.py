@@ -39,6 +39,16 @@ SCRIPTS = _script_dir("food_plate_blender.py")
 sys.path.insert(0, str(SCRIPTS))
 from food_match import FoodMatcher, FOOD_DIR          # noqa: E402
 
+# 小镇统一调色板（总规划"粉彩对称小镇"；以后由 web/lib/town_style.js 统一，这里先照抄颜色）
+MUSTARD, CREAM, APRICOT, NAVY = "#E3B448", "#F4EBDD", "#F6E7DC", "#2E3A59"   # 餐厅主色、展台、天空、文字
+
+
+def hex_rgb(h):
+    """网页颜色 #RRGGBB → Blender 用的线性 RGB"""
+    c = [int(h[i:i + 2], 16) / 255 for i in (1, 3, 5)]
+    return tuple(v / 12.92 if v <= 0.04045 else ((v + 0.055) / 1.055) ** 2.4 for v in c)
+
+
 PLATE_R, PLATE_TOP = 0.13, 0.010       # 盘子半径 13 cm；盘心表面高 1 cm（单位：米）
 GAP = 0.34                              # 盘子之间的距离
 DENSITY = 1.0                           # g/cm³，食物大致和水一样重
@@ -47,7 +57,7 @@ PLATE_PROFILE = [(0, .010), (.080, .010), (.098, .013), (.120, .021), (.130, .02
                  (.122, .018), (.100, .010), (.085, .002), (.080, 0), (0, 0)]
 
 
-def material(name, color, rough=0.5):
+def material(name, color, rough=0.85):
     m = bpy.data.materials.new(name)
     m.use_nodes = True
     b = m.node_tree.nodes["Principled BSDF"]
@@ -61,40 +71,34 @@ def new_scene():
     sc = bpy.context.scene
     engines = [e.identifier for e in bpy.types.RenderSettings.bl_rna.properties["engine"].enum_items]
     sc.render.engine = next((e for e in engines if "EEVEE" in e), "CYCLES")
-    sc.view_settings.view_transform = "AgX"          # 高光柔和，不会一片死白
-    sc.world = bpy.data.worlds.new("world")
+    for vt in ("Khronos PBR Neutral", "AgX"):        # 中性的色调映射，不要高对比
+        try:
+            sc.view_settings.view_transform = vt; break
+        except TypeError:
+            pass
+    sc.world = bpy.data.worlds.new("world")          # 天光为主：淡杏色的天空把整个场景均匀照亮
     sc.world.use_nodes = True
-    sc.world.node_tree.nodes["Background"].inputs["Color"].default_value = (0.05, 0.04, 0.035, 1)
-    sc.world.node_tree.nodes["Background"].inputs["Strength"].default_value = 1.0
+    sc.world.node_tree.nodes["Background"].inputs["Color"].default_value = (*hex_rgb(APRICOT), 1)
+    sc.world.node_tree.nodes["Background"].inputs["Strength"].default_value = 0.75
     return sc
 
 
-def wood_material():
-    """木纹桌面：用 Wave 纹理画出木纹，深浅两种棕色"""
-    m = material("table", (0.25, 0.13, 0.06), 0.55)
-    nt = m.node_tree
-    coord = nt.nodes.new("ShaderNodeTexCoord")
-    wave = nt.nodes.new("ShaderNodeTexWave")
-    nt.links.new(coord.outputs["Object"], wave.inputs["Vector"])     # 按真实尺寸（米）铺木纹
-    wave.bands_direction = "Y"                                      # 木纹沿桌子长边
-    wave.inputs["Scale"].default_value = 8.0
-    wave.inputs["Distortion"].default_value = 2.5
-    wave.inputs["Detail"].default_value = 4.0
-    ramp = nt.nodes.new("ShaderNodeValToRGB")
-    ramp.color_ramp.elements[0].color = (0.20, 0.10, 0.045, 1)
-    ramp.color_ramp.elements[1].color = (0.28, 0.15, 0.07, 1)
-    nt.links.new(wave.outputs["Fac"], ramp.inputs["Fac"])
-    nt.links.new(ramp.outputs["Color"], nt.nodes["Principled BSDF"].inputs["Base Color"])
-    return m
-
-
-def add_table(sc, length):
-    bpy.ops.mesh.primitive_plane_add(size=1)
+def add_table(sc, length, depth=None):
+    """橱窗：芥末黄的地面和背墙做衬底，中间一张奶白色的展台（名字叫 Table），盘子放在展台上（台面 z = 0）。
+    展台只比盘子和前面的卡片大一圈。"""
+    depth = depth or 2 * PLATE_R
+    mustard = material("mustard", hex_rgb(MUSTARD))
+    bpy.ops.mesh.primitive_plane_add(size=12, location=(0, 0, -0.06))
+    bpy.context.object.name = "Floor"; bpy.context.object.data.materials.append(mustard)
+    bpy.ops.mesh.primitive_plane_add(size=12, location=(0, 0.75, 2.0), rotation=(math.pi / 2, 0, 0))
+    bpy.context.object.name = "BackWall"; bpy.context.object.data.materials.append(mustard)
+    front = depth / 2 + 0.15                                  # 前面留出放卡片的地方
+    bpy.ops.mesh.primitive_cube_add(size=1, location=(0, (depth / 2 + 0.04 - front) / 2, -0.03))
     t = bpy.context.object
     t.name = "Table"
-    t.scale = (length + 3, 3, 1)                     # 桌面做大一些，镜头里看不到边
-    bpy.ops.object.transform_apply(location=False, rotation=False, scale=True)
-    t.data.materials.append(wood_material())
+    t.scale = (length + 0.10, depth / 2 + 0.04 + front, 0.06)
+    bev = t.modifiers.new("bevel", "BEVEL"); bev.width = 0.006; bev.segments = 2
+    t.data.materials.append(material("pedestal", hex_rgb(CREAM)))
     return t
 
 
@@ -112,7 +116,7 @@ def add_plate(x, radius=PLATE_R):
     p = bpy.data.objects.new("Plate", me)
     bpy.context.scene.collection.objects.link(p)
     p.location = (x, 0, 0)
-    p.data.materials.append(bpy.data.materials.get("plate") or material("plate", (0.95, 0.94, 0.92), 0.2))
+    p.data.materials.append(bpy.data.materials.get("plate") or material("plate", (0.95, 0.94, 0.92), 0.6))
     return p
 
 
@@ -134,10 +138,10 @@ def add_card(match, x):
     card = bpy.context.object
     card.name = "Card"
     card.scale = (0.17, 0.002, 0.06); card.rotation_euler = (tilt - math.pi / 2, 0, 0)
-    card.data.materials.append(bpy.data.materials.get("card") or material("card", (0.96, 0.94, 0.88), 0.7))
+    card.data.materials.append(bpy.data.materials.get("card") or material("card", hex_rgb(NAVY), 0.9))
     title = "\n".join(wrap(match["title"], 27)[:3])
     food = f"{match['food'].replace('-', ' ')} · {match['weight_g']:g} g"
-    for i, (body, size, color) in enumerate(((title, 0.0105, (0.02, 0.015, 0.01)), (food, 0.0095, (0.45, 0.06, 0.03)))):
+    for i, (body, size, color) in enumerate(((title, 0.0105, hex_rgb(CREAM)), (food, 0.0095, hex_rgb(MUSTARD)))):
         cu = bpy.data.curves.new(f"cardtext{i}", "FONT")
         cu.body = body; cu.size = size; cu.align_x = "CENTER"; cu.align_y = "TOP"
         t = bpy.data.objects.new(f"CardText{i}", cu)
@@ -216,14 +220,10 @@ def add_camera_and_light(sc, n, half=None, cx=None, elev_deg=35, target_y=-0.05,
     c = cam.constraints.new("TRACK_TO"); c.target = target
     c.track_axis = "TRACK_NEGATIVE_Z"; c.up_axis = "UP_Y"
     sc.camera = cam
-    key = bpy.data.objects.new("Key", bpy.data.lights.new("Key", "AREA"))
-    sc.collection.objects.link(key)
-    key.data.energy = 10 * n; key.data.size = 0.6 + 0.3 * n
-    key.location = (cx - 0.3, -0.5, 1.1); key.rotation_euler = (math.radians(30), math.radians(-15), 0)
-    fill = bpy.data.objects.new("Fill", bpy.data.lights.new("Fill", "AREA"))
-    sc.collection.objects.link(fill)
-    fill.data.energy = 3 * n; fill.data.size = 1.5
-    fill.location = (cx + 0.6, 0.6, 0.8); fill.rotation_euler = (math.radians(-45), math.radians(35), 0)
+    sun = bpy.data.objects.new("Sun", bpy.data.lights.new("Sun", "SUN"))     # 一盏很柔的斜射太阳，阴影浅而软
+    sc.collection.objects.link(sun)
+    sun.data.energy = 2.2; sun.data.angle = math.radians(20)
+    sun.rotation_euler = (math.radians(40), 0, math.radians(-25))
 
 
 def build_table(matches):
@@ -287,7 +287,7 @@ def add_dish_card(matches, plate_r):
     card = bpy.context.object
     card.name = "Card"
     card.scale = (0.30, 0.002, h); card.rotation_euler = (tilt - math.pi / 2, 0, 0)
-    card.data.materials.append(bpy.data.materials.get("card") or material("card", (0.96, 0.94, 0.88), 0.7))
+    card.data.materials.append(bpy.data.materials.get("card") or material("card", hex_rgb(NAVY), 0.9))
     cu = bpy.data.curves.new("cardtext", "FONT")
     cu.body = "\n".join(lines); cu.size = 0.0068; cu.align_x = "LEFT"; cu.align_y = "TOP"
     t = bpy.data.objects.new("CardText", cu)
@@ -295,7 +295,7 @@ def add_dish_card(matches, plate_r):
     t.rotation_euler = (tilt, 0, 0)
     up = Vector((0, math.cos(tilt), math.sin(tilt))); normal = Vector((0, -math.sin(tilt), math.cos(tilt)))
     t.location = Vector((-0.138, y, zc)) + up * (h / 2 - 0.008) + normal * 0.0015
-    t.data.materials.append(bpy.data.materials.get("ink0") or material("ink0", (0.02, 0.015, 0.01), 0.8))
+    t.data.materials.append(bpy.data.materials.get("ink0") or material("ink0", hex_rgb(CREAM), 0.9))
     return card
 
 
@@ -373,7 +373,7 @@ def build_dish(matches, style="heap"):
     # 盘子剖面里平底半径 8 cm、盘沿宽 5 cm：平底不够大时只拉大平底
     plate_r = max(PLATE_R, flat + (PLATE_R - 0.080))
     add_plate(0.0, plate_r)
-    add_table(sc, 2 * plate_r)
+    add_table(sc, 2 * plate_r, 2 * plate_r)
     card = add_dish_card(matches, plate_r)
     bpy.ops.object.select_all(action="DESELECT")
     bpy.context.view_layer.objects.active = None
