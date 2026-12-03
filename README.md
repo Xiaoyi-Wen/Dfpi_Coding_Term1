@@ -6,7 +6,7 @@
 |---|---|---|---|
 | 1 | [`1_Scraping_Dataset`](1_Scraping_Dataset) | 用 Selenium 抓取 TechCrunch AI 频道里关于 OpenAI 的报道（标题、链接、配图） | Jupyter Notebook |
 | 2 | [`2_Data_Analysis`](2_Data_Analysis) | 通过博物馆 API 收集两组藏品图片（芝加哥艺术博物馆的静物画、大都会博物馆的舞蹈主题作品），再用 CLIP / YOLO / YOLOE / SAM 2.1 做语义检索、目标检测和分割 | Jupyter Notebook |
-| 3 | [`3_News_Kitchen`](3_News_Kitchen) | **Overload Diner · 新闻食堂**：挑几条 AI 新闻下单，Blender 把它们用文章自己的词做成一个汉堡，看肉饼的肥瘦就知道这一餐有多少干货 | Python + Flask + Blender MCP + three.js 网页 |
+| 3 | [`3_News_Kitchen`](3_News_Kitchen) | **Overload Diner · 新闻食堂**：挑几条 AI 新闻下单，Blender 把它们用文章自己的词做成一个汉堡，肉饼里红字（实体词）和白字（模糊与强化词）的比例一眼可见 | Python + Flask + Blender MCP + three.js 网页 |
 | 4 | [`4_News_Drawing`](4_News_Drawing) | 新闻文本变成画：词的生命线、句子的笔迹等四个实验 | Python 脚本，输出 PNG + CSV |
 | 5 | [`5_News_Dance`](5_News_Dance) | **News Ball · 新闻的舞会**：新闻讲什么变成音符，新闻怎么写变成舞者，最多八篇新闻同台跳一场，由 Blender 渲染 | Python + Flask + Blender MCP + three.js 网页 |
 

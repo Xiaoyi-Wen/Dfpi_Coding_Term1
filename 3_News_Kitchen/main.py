@@ -5,8 +5,8 @@
 
   1. 过滤 TechCrunch 自己的活动宣传稿
   2. spaCy 命名实体识别（en_core_web_trf，基于 RoBERTa 的 transformer 版，spaCy 英文最准的模型）：把正文的词分成三类
-       瘦肉（干货）：人名、公司、地点、产品、金额、百分比、数字、日期……
-       肥肉（注水）：猜测（could / reportedly…）、炒作（groundbreaking…）、模糊数量（some / many…）
+       实体词（代码里叫 lean）：人名、公司、地点、产品、金额、百分比、数字、日期……
+       模糊与强化词（代码里叫 fat）：推测（could / reportedly…）、强化（groundbreaking…）、模糊数量（some / many…）
        粘合剂：语法词（the / of / and…），不进肉饼
   3. CLIP 文本编码器（clip-vit-large-patch14，OpenAI 发布的最大 CLIP）：每篇新闻（标题 + 摘要）→ 一个向量，
      用来判断“是不是在讲同一件事”；CLIP 加载失败时会打印完整原因，再临时用 TF-IDF + SVD 代替
@@ -66,7 +66,7 @@ HYPE = {"revolutionary", "groundbreaking", "powerful", "cutting-edge", "game-cha
         "best-in-class", "bold", "ambitious", "magic", "magical", "agentic"}
 VAGUE = {"some", "many", "various", "several", "numerous", "countless", "lots", "plenty", "certain"}
 FAT = HEDGE | HYPE | VAGUE
-N_LEAN, N_FAT = 30, 15               # 每篇最多存多少个瘦肉词 / 肥肉词（够肉饼用）
+N_LEAN, N_FAT = 30, 15               # 每篇最多存多少个实体词 / 模糊与强化词（够肉饼用）
 
 
 def load():
@@ -98,7 +98,7 @@ def analyse_words(rows):
         r["fat_words"] = Counter(t.lower_ for t in fat).most_common(N_FAT)
         r["n_lean"], r["n_fat"] = len(lean), len(fat)
     q = np.percentile([r["lean_share"] for r in rows], [0, 25, 50, 75, 100]).round(2)
-    print(f"[2] spaCy：干货比例 最低/25%/中位/75%/最高 = {list(q)}")
+    print(f"[2] spaCy：实体占比 最低/25%/中位/75%/最高 = {list(q)}")
     return name
 
 
@@ -158,7 +158,7 @@ def export(rows, E, method, spacy_name):
                "spacy_model": spacy_name, "ids": [r["id"] for r in rows],
                "articles": [{k: r[k] for k in keep} for r in rows]}
     (DATA / "kitchen.json").write_text(json.dumps(kitchen, ensure_ascii=False), encoding="utf-8")
-    # 网页货架只需要一小部分：标题、很短的摘要、标签、干货比例、几个代表词
+    # 网页货架只需要一小部分：标题、很短的摘要、标签、实体占比、几个代表词
     shelf = [{
         "id": r["id"], "date": r["date"], "title": r["title"], "link": r["link"],
         "excerpt": " ".join(r.get("excerpt", "").split()[:28]),

@@ -6,14 +6,14 @@ server.py 通过 MCP 把这段代码 + 一份菜谱交给 Blender 执行（也�
 菜谱（server.py 生成）：
   patties：每块肉饼 = 一组“讲同一件事”的新闻
       members     这块肉饼里的新闻（1 条 = 单层；2 条 = 双层……）
-      lean_words  干货词及出现次数（人名、公司、金额、数字……）→ 深红色 3D 字
-      fat_words   注水词及出现次数（could、reportedly、groundbreaking……）→ 浅粉色 3D 字
-      lean_share  干货比例 → 决定肥瘦字的数量比例，也决定肉饼芯的颜色
+      lean_words  实体词及出现次数（人名、公司、金额、数字……）→ 深红色 3D 字
+      fat_words   模糊与强化词及出现次数（could、reportedly、groundbreaking……）→ 浅色 3D 字
+      lean_share  实体占比 → 决定两种字的数量比例，也决定肉饼芯的颜色
   wrapper_images：这些新闻的首页图 → 拼成垫在汉堡下面的包装纸
 
 形态规则：
   - 肉饼由这些新闻里的词压成：顶面铺满平放的字，侧面一圈立着的字，中间是肉饼芯
-  - 肉饼芯的颜色 = 这篇新闻的干货比例在全部新闻里的排名：越靠前越深褐，越靠后越浅粉
+  - 肉饼芯的颜色 = 这篇新闻的实体占比在全部新闻里的排名：越靠前越深褐，越靠后越浅粉
   - 字越大 = 这个词在文章里出现越多
   - 融合肉饼：每条新闻占一层，层与层之间有一道深色接缝
   - 每块肉饼从高处掉下来（关键帧动画，会导出进 glb）
@@ -26,10 +26,10 @@ from pathlib import Path
 import numpy as np
 
 SCENE_NAME = "News Kitchen"
-LEAN = (0.62, 0.07, 0.05)          # 瘦肉字：鲜红
-FAT = (1.00, 0.94, 0.88)           # 肥肉字：奶白
-CORE_DARK = (0.27, 0.13, 0.07)     # 肉饼芯：干货排名靠前 → 深褐（烤熟的瘦肉）
-CORE_PALE = (0.86, 0.66, 0.58)     #         干货排名靠后 → 浅粉（肥肉多）
+LEAN = (0.62, 0.07, 0.05)          # 实体词：鲜红
+FAT = (1.00, 0.94, 0.88)           # 模糊与强化词：奶白
+CORE_DARK = (0.27, 0.13, 0.07)     # 肉饼芯：实体占比排名靠前 → 深褐
+CORE_PALE = (0.86, 0.66, 0.58)     #         实体占比排名靠后 → 浅粉
 BUN = (0.86, 0.52, 0.20)
 SEAM = (0.18, 0.06, 0.04)          # 融合肉饼的接缝
 R = 1.25                           # 肉饼半径
@@ -120,7 +120,7 @@ def word_mesh(scn, text, size, mat):
     return ob, me.dimensions if hasattr(me, "dimensions") else None
 
 def pick_words(lean_words, fat_words, lean_share, n):
-    """按肥瘦比例抽 n 个词；出现越多的词越容易被抽到、字也越大"""
+    """按实体占比抽 n 个词（实体词 + 模糊与强化词）；出现越多的词越容易被抽到、字也越大"""
     n_fat = round(n * (1 - lean_share)) if fat_words else 0
     out = []
     for words, k, kind in ((lean_words, n - n_fat, "lean"), (fat_words, n_fat, "fat")):
