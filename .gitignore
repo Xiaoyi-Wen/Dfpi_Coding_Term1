@@ -42,6 +42,8 @@ tools/blender_mcp/
 # ---------- 数据集 / 缓存 / 生成产物 ----------
 # SMPL 模型：许可证禁止再分发；AIST++：可重新下载
 5_News_Dance/raw/
+# 项目 6 下载的数据：NutritionVerse-3D（1.9 GB，CC BY-NC-SA）、Met 服装图片
+6_News_Town/raw/
 # 每次生成的演出（blend / mp4 / wav）
 5_News_Dance/web/shows/
 # Blender 导出的 glb
