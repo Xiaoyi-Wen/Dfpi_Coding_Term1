@@ -14,6 +14,7 @@
 import * as THREE from "three";
 import * as S from "../lib/town_style.js";
 import { makeFacade, makeTheatre, makeKiosk, makeArch } from "./buildings.js";
+import { makeNewsstand } from "./newsstand_model.js";
 import { makeTree, makeLamp, makePole, makeWires, makeBench, makePlanter } from "./props.js";
 
 export const LAYOUT = {
@@ -30,8 +31,9 @@ function placeSide(obj, side, z, x = 8) {
 }
 const worldOf = (obj, local) => { obj.group.updateWorldMatrix(true, false); return local.clone().applyMatrix4(obj.group.matrixWorld); };
 
-// news / stand：报刊亭的今日报纸和挑选面板（street/news_stand.js）；读不到时报刊亭只显示一句说明
-export function buildTown(scene, { tv = null, news = null, stand = null } = {}) {
+// news：今日报纸（news_stand.js 的 loadNews）；makeStand(model)：拿报刊亭模型做点选面板（NewsStand），返回它
+// 读不到新闻时退回旧的小报刊亭，只显示一句说明
+export function buildTown(scene, { tv = null, news = null, makeStand = null } = {}) {
   const root = new THREE.Group();
   root.name = "town";
   scene.add(root);
@@ -59,14 +61,16 @@ export function buildTown(scene, { tv = null, news = null, stand = null } = {}) 
   // ---------- 第一对：报刊亭（左）+ 电器行橱窗（右）----------
   const kioskBack = placeSide(makeFacade({ color: S.PALETTE.cream, plain: true, height: 6.2 }), -1, 4);
   root.add(kioskBack.group);
-  const kiosk = makeKiosk(news ? { sub: `news kiosk · ${news.stacks.today.length} stories today` } : {});
+  // 老式报刊亭：报纸按话题立在 12 格报架上（newsstand_model.js）
+  const kiosk = news ? makeNewsstand({ news, sub: `news kiosk · ${news.stacks.today.length} stories today` }) : makeKiosk({});
   kiosk.group.position.set(-6.2, 0, 4); kiosk.group.rotation.y = Math.PI / 2; root.add(kiosk.group);
-  boxes.push({ x0: -8, x1: -4.6, z0: 1.9, z1: 6.1 });
+  boxes.push({ x0: -8, x1: -4.85, z0: 1.6, z1: 6.4 });
+  const stand = news && makeStand ? makeStand(kiosk) : null;
   stations.push({
     id: "kiosk", label: "Today's Papers", prompt: "Press E · pick today's papers",
-    point: () => worldOf(kiosk, new THREE.Vector3(0, 0, 1.7)).setY(0), radius: 1.8,
-    // 机位：亭子正前方，往右偏一点，让亭子在画面左边、右边留给挑选面板
-    shot: () => ({ position: worldOf(kiosk, new THREE.Vector3(1.8, 2.2, 6.2)), lookAt: worldOf(kiosk, new THREE.Vector3(1.8, 2.0, -0.9)) }),
+    point: () => worldOf(kiosk, new THREE.Vector3(0, 0, 2.2)).setY(0), radius: 1.8,
+    // 机位由 NewsStand 算：整排报架，点一格就拉近那一格（报架在画面左边，右边留给面板）
+    shot: () => stand ? stand.shot : ({ position: worldOf(kiosk, new THREE.Vector3(0, 2.2, 6.2)), lookAt: worldOf(kiosk, new THREE.Vector3(0, 1.6, 0)) }),
     ...(stand ? { start: () => stand.open(), stop: () => stand.close(), done: () => stand.finished, stayOnMove: true }
               : { message: "The news kiosk — today's papers could not be loaded." }),
   });
@@ -193,5 +197,5 @@ export function buildTown(scene, { tv = null, news = null, stand = null } = {}) 
     if (p.z >= -30.2) return Math.abs(p.x) < 12.4;               // 广场
     return false;
   }
-  return { root, stations, walkable, cameraFree };
+  return { root, stations, walkable, cameraFree, stand };
 }

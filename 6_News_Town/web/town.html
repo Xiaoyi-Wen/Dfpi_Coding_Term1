@@ -62,13 +62,13 @@ try {
 
 // 报刊亭：今日报纸（raw/today/）+ 挑选面板 + 购物袋；读不到也不影响逛街
 const bag = new Bag();
-let news = null, stand = null;
-try {
-  news = await loadNews("../raw/");
-  stand = new NewsStand({ news, bag });
-} catch (e) { console.warn("今日报纸没读到，报刊亭先不能挑新闻：", e); }
+let news = null;
+try { news = await loadNews("../raw/"); }
+catch (e) { console.warn("今日报纸没读到，报刊亭先不能挑新闻：", e); }
 
-const town = buildTown(scene, { tv, news, stand });
+const town = buildTown(scene, { tv, news,
+  makeStand: model => new NewsStand({ news, bag, model, camera, dom: renderer.domElement }) });
+const stand = town.stand;
 const player = new Player();
 player.group.position.copy(LAYOUT.spawn);
 player.group.rotation.y = Math.PI;               // 面朝镇子里（-z）

@@ -17,12 +17,13 @@
 <script type="importmap">{"imports": {"three": "../../5_News_Dance/web/three.module.min.js"}}</script>
 </head>
 <body>
-<div id="note" class="panel">Kiosk test · pick 2–8 of today's stories into the bag.<br>
+<div id="note" class="panel">Kiosk test · click a shelf, pick 2–8 stories into the bag.<br>
   <span id="out">Bag is empty.</span><br><button id="openBtn">Open the kiosk</button></div>
 <script type="module">
 import * as THREE from "three";
 import * as S from "./lib/town_style.js";
-import { makeKiosk } from "./street/buildings.js";
+import { makeFacade } from "./street/buildings.js";
+import { makeNewsstand } from "./street/newsstand_model.js";
 import { Player } from "./street/player.js";
 import { loadNews, Bag, NewsStand } from "./street/news_stand.js";
 
@@ -38,19 +39,20 @@ ground.rotation.x = -Math.PI / 2; ground.receiveShadow = true;
 scene.add(ground);
 
 const news = await loadNews("../raw/");
-const kiosk = makeKiosk({ sub: `news kiosk · ${news.stacks.today.length} stories today` });
-scene.add(kiosk.group);
+const back = makeFacade({ color: S.PALETTE.cream, plain: true, height: 6.2 });
+back.group.position.set(0, 0, -3.6);
+scene.add(back.group);
+const model = makeNewsstand({ news, sub: `news kiosk · ${news.stacks.today.length} stories today` });
+scene.add(model.group);
 const player = new Player();
-player.group.position.set(-1.6, 0, 1.6);
+player.group.position.set(-3.2, 0, 2.4);
 player.group.rotation.y = 0.5;
 scene.add(player.group);
 
-// 镜头：和街上报刊亭站点的机位一样（亭子正前方），亭子偏左，右边留给面板
-camera.position.set(2.2, 2.3, 6.6);
-camera.lookAt(2.2, 2.1, -0.9);
-
 const bag = new Bag();
-const stand = new NewsStand({ news, bag });
+const stand = new NewsStand({ news, bag, model, camera, dom: renderer.domElement });
+// 镜头：往 stand.shot 缓动（和街上的第三人称一样），点一格就拉近
+const camPos = new THREE.Vector3(0, 2.2, 9), camLook = new THREE.Vector3(0, 1.4, 0);
 const $ = id => document.getElementById(id);
 bag.onChange(ids => {
   player.setBag(ids.length);
@@ -65,9 +67,11 @@ renderer.setAnimationLoop(() => {
   const dt = Math.min(clock.getDelta(), 0.05);
   if (stand.finished) { stand.close(); stand.finished = false; $("out").textContent = `Bag taken · start(bag) gets [${bag.ids.join(", ")}]`; }
   player.update(dt);
+  camPos.lerp(stand.shot.position, Math.min(1, dt * 3)); camLook.lerp(stand.shot.lookAt, Math.min(1, dt * 3));
+  camera.position.copy(camPos); camera.lookAt(camLook);
   renderer.render(scene, camera);
 });
-window.__kiosk = { news, bag, stand };
+window.__kiosk = { news, bag, stand, model, camera };
 </script>
 </body>
 </html>

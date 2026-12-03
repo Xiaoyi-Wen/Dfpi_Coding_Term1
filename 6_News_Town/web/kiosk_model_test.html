@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>News Town · Newsstand model test</title>
+<style>
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #F6E7DC; }
+  canvas { display: block; }
+  #note { position: fixed; left: 16px; bottom: 14px; color: #2E3A59; font: 15px/1.5 Georgia, serif;
+          background: rgba(244,235,221,.88); padding: 8px 14px; border: 1px solid #2E3A59; }
+</style>
+<!-- three.js 用项目 5 的那份（r170）。从仓库根目录起网页服务：python3 -m http.server -->
+<script type="importmap">{"imports": {"three": "../../5_News_Dance/web/three.module.min.js"}}</script>
+</head>
+<body>
+<div id="note">Old-style newsstand · papers by topic &nbsp;|&nbsp; 1 street view · 2 front · 3 close-up · 4 three-quarter</div>
+<script type="module">
+import * as THREE from "three";
+import * as S from "./lib/town_style.js";
+import { makeFacade } from "./street/buildings.js";
+import { makeNewsstand } from "./street/newsstand_model.js";
+import { Player } from "./street/player.js";
+import { loadNews } from "./street/news_stand.js";
+
+await S.fontsReady();
+const renderer = S.makeRenderer();
+const scene = new THREE.Scene();
+S.setupScene(scene);
+const camera = S.makeCamera();
+S.onResize(renderer, camera);
+
+const ground = new THREE.Mesh(new THREE.PlaneGeometry(40, 40), S.mat.ground(10, 10));
+ground.rotation.x = -Math.PI / 2; ground.receiveShadow = true;
+scene.add(ground);
+// 背后的配楼（街上报刊亭背后也是奶白配楼）
+const back = makeFacade({ color: S.PALETTE.cream, plain: true, height: 6.2 });
+back.group.position.set(0, 0, -3.6);
+scene.add(back.group);
+
+const news = await loadNews("../raw/");
+const stand = makeNewsstand({ news, sub: `news kiosk · ${news.stacks.today.length} stories today` });
+scene.add(stand.group);
+
+const player = new Player();
+player.group.position.set(-2.9, 0, 2.2);
+player.group.rotation.y = 0.6;
+player.setBag(3);
+scene.add(player.group);
+
+const views = {
+  1: [[-3.5, 2.2, 8.5], [0, 1.6, 0]],         // 从街上走过来看
+  2: [[0, 2.0, 7.2], [0, 1.8, 0]],            // 正面
+  3: [[0.5, 1.75, 2.6], [0.5, 1.35, 0.7]],    // 近看中间一层
+  4: [[4.6, 2.0, 4.8], [0, 1.3, 0]],          // 斜 45°
+};
+function view(k) { const [p, l] = views[k]; camera.position.set(...p); camera.lookAt(...l); }
+view(2);
+addEventListener("keydown", e => { if (views[e.key]) view(e.key); });
+
+renderer.setAnimationLoop(() => { player.update(0.016); renderer.render(scene, camera); });
+window.__stand = { stand, view, news };
+</script>
+</body>
+</html>
