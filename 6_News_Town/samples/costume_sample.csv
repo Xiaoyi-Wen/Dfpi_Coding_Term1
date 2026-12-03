@@ -1,0 +1,31 @@
+id,name,date,title,view,view_p,keep,bulge,hem_w,height,neck
+157639,Dress,ca. 1810,Dress,front,0.6877305507659912,True,0.308,164,533,0.068
+81510,Dress,1890s,Dress,front,0.5944325923919678,True,0.332,189,570,0.063
+155095,Dress,ca. 1800,Dress,front,0.8412819504737854,True,0.371,211,568,0.06
+86875,Dress,1790s,Dress,front,0.5654528141021729,True,0.405,229,565,0.058
+84523,Dress,ca. 1840,Dress,front,0.7695748805999756,True,0.433,252,582,0.058
+82128,Dress,ca. 1820,Dress,front,0.7982088327407837,True,0.435,259,595,0.059
+106569,Dress,1902–5,Dress,front,0.7899109721183777,True,0.436,250,574,0.096
+98215,Dress,1826–29,Dress,front,0.732170820236206,True,0.446,266,597,0.057
+82155,Dress,ca. 1837,Dress,front,0.7747198343276978,True,0.466,280,601,0.055
+82313,Dress,1841–43,Dress,front,0.6321841478347778,True,0.475,246,518,0.062
+158120,Dress,ca. 1885,Dress,front,0.4639665484428406,True,0.526,284,540,0.126
+85312,Dress,1750,Dress,front,0.6244021654129028,True,0.538,303,563,0.057
+159501,Dress,ca. 1775,Dress,front,0.5027788281440735,True,0.556,296,532,0.062
+82630,Dress,1868–70,Dress,front,0.7878333330154419,True,0.626,371,593,0.106
+159244,Dress,ca. 1855,Dress,front,0.6393696069717407,True,0.74,373,504,0.125
+103403,Dress,1875–85,Dress,no_neck,0.512,False,,,,
+107605,Dress,ca. 1864,Dress,two,0.6771024465560913,False,,,,
+159529,Dress,ca. 1895,Dress,no_neck,0.151,False,,,,
+82289,Dress,1832–35,Dress,side,0.5088933110237122,False,,,,
+103038,Dress,1860s,Dress,flat,0.6603258848190308,False,,,,
+103000,Dress,1860–65,Dress,no_neck,0.7,False,,,,
+85340,Dress,1854–56,Dress,side,0.4965192973613739,False,,,,
+82284,Dress,1795–97,Dress,side,0.568020761013031,False,,,,
+103420,Dress,1850–59,Dress,no_neck,0.624,False,,,,
+106065,Dress,ca. 1864,Dress,bad_mask,2.556,False,,,,
+157729,Dress,ca. 1885,Dress,no_neck,0.175,False,,,,
+157740,Dress,1895,Dress,side,0.506933867931366,False,,,,
+103009,Dress,1880–89,Dress,no_neck,0.328,False,,,,
+103497,Dress,ca. 1863,Dress,no_neck,0.696,False,,,,
+103407,Dress,ca. 1880,Dress,no_neck,0.952,False,,,,
