@@ -5,6 +5,8 @@
     cd 6_News_Town
     python scripts/1_met_costume_sample.py          # 默认 30 件
     python scripts/1_met_costume_sample.py 3        # 先试 3 件
+    python scripts/1_met_costume_sample.py 150      # 扩充：约 2/3 普通款（搜 dress）+ 约 1/3 夸张款（舞会礼服、裙撑、宫廷裙）
+    python scripts/1_met_costume_sample.py 10 --query crinoline   # 只试一个搜索词，结果放 raw/met_costume/test_crinoline.*
 结果：
     raw/met_costume/images/      下载的衣服图片（不上传）
     raw/met_costume/objects/     每件藏品的信息（Met 接口返回的原样 JSON，作缓存）
@@ -18,7 +20,7 @@
     每一行只量包含中轴的那一段连续剪影，和裙子分开的手臂不算。
 """
 
-import csv, json, sys, time, urllib.parse, urllib.request
+import csv, json, re, sys, time, urllib.parse, urllib.request
 from pathlib import Path
 
 import numpy as np
@@ -32,11 +34,13 @@ for d in (IMG_DIR, OBJ_DIR, OUT):
     d.mkdir(parents=True, exist_ok=True)
 SAM_WEIGHTS = HERE.parent / "2_Data_Analysis" / "sam2.1_b.pt"   # 项目 2 下载过的 SAM 2.1
 
-N = int(sys.argv[1]) if len(sys.argv) > 1 else 30
+N = int(sys.argv[1]) if len(sys.argv) > 1 and sys.argv[1].isdigit() else 30
+ONLY_QUERY = sys.argv[sys.argv.index("--query") + 1] if "--query" in sys.argv else None
+FANCY = ("ball gown", "crinoline", "robe a la francaise", "court dress")   # 补"最夸张"那头：大裙撑、宽裙架
 SEARCH = "https://collectionapi.metmuseum.org/public/collection/v1.1/search"
 OBJECT = "https://collectionapi.metmuseum.org/public/collection/v1/objects/"
 HEADERS = {"User-Agent": "student-course-project/1.0 (educational use)"}
-GARMENT_WORDS = ("dress", "gown", "ensemble", "coat", "suit", "robe")   # 只要整件衣服，不要项链、帽子等配饰
+GARMENT_WORDS = ("dress", "gown", "ensemble", "robe")   # 只要整件女装裙子：不要配饰；suit、coat 多是男装（带马裤，穿不到小人身上），12-03 去掉
 
 
 def get_json(url, tries=4):
@@ -65,38 +69,62 @@ def met_object(oid):
 
 
 # ---------- 1. 抓取 ----------
-def collect(n):
-    cache = RAW / "search_ids.json"              # 搜索结果存下来，重复运行不再请求
+def search_ids(q, most=1000):
+    """服装部（departmentId=8）里搜 q，有图的编号；存下来，重复运行不再请求"""
+    cache = RAW / ("search_ids.json" if q == "dress" else f"search_ids_{q.replace(' ', '_')}.json")
     if cache.exists():
-        ids = json.load(open(cache))
-    else:
-        ids = []
-        for offset in range(0, 1000, 100):       # 前 1000 件够挑
-            ids += get_json(f"{SEARCH}?q=dress&departmentId=8&hasImages=true&offset={offset}&limit=100")["objectIDs"]
-            time.sleep(0.5)
-        json.dump(ids, open(cache, "w"))
-    rng = np.random.default_rng(0)
-    rng.shuffle(ids)                             # 打乱，避免全是同一批入藏的衣服
-    picked = []
-    for oid in ids:
-        o = met_object(oid)
-        name = (o.get("objectName") or "").lower()
-        if not (o.get("isPublicDomain") and o.get("primaryImageSmall")):
-            continue
-        if not any(w in name for w in GARMENT_WORDS):
-            continue
-        img = IMG_DIR / f"met_{oid}.jpg"
-        if not img.exists():
-            url = urllib.parse.quote(o["primaryImageSmall"], safe=":/")   # 有的文件名里有破折号等非英文字符
-            req = urllib.request.Request(url, headers=HEADERS)
-            img.write_bytes(urllib.request.urlopen(req, timeout=60).read())
-        picked.append(o)
-        print(f"  {len(picked):2d}/{n}  {o['objectName']:16s} {o['objectDate']}")
-        if len(picked) >= n:
+        return json.load(open(cache))
+    ids = []
+    for offset in range(0, most, 100):           # 前 1000 件够挑
+        got = get_json(f"{SEARCH}?q={urllib.parse.quote(q)}&departmentId=8&hasImages=true&offset={offset}&limit=100")
+        ids += got.get("objectIDs") or []
+        if offset + 100 >= (got.get("total") or 0):
             break
+        time.sleep(0.5)
+    json.dump(ids, open(cache, "w"))
+    return ids
+
+
+def collect(n, queries=("dress",), skip=()):
+    """几个搜索词轮流挑，共 n 件整件衣服；skip 里的编号不要（前面已经挑过）"""
+    pools = []
+    for q in queries:
+        ids = list(search_ids(q))
+        np.random.default_rng(0).shuffle(ids)    # 打乱，避免全是同一批入藏的衣服
+        pools.append(iter(ids))
+    seen = set(skip)
+    picked = []
+    while len(picked) < n and pools:
+        for pool in list(pools):
+            oid = next((i for i in pool if i not in seen), None)
+            if oid is None:
+                pools.remove(pool)
+                continue
+            seen.add(oid)
+            o = _take(oid)
+            if o:
+                picked.append(o)
+                print(f"  {len(picked):3d}/{n}  {o['objectName'][:24]:24s} {o['objectDate']}")
+            if len(picked) >= n:
+                break
     return picked
 
 
+def _take(oid):
+    """整件衣服、公有领域、有图 → 下载图片，返回藏品信息；否则 None"""
+    o = met_object(oid)
+    name = (o.get("objectName") or "").lower()
+    if not (o.get("isPublicDomain") and o.get("primaryImageSmall")):
+        return None
+    if not any(re.search(rf"\b{w}\b", name) for w in GARMENT_WORDS):   # 整词：petticoat（衬裙）不算 coat
+        return None
+    img = IMG_DIR / f"met_{oid}.jpg"
+    if not img.exists():
+        url = urllib.parse.quote(o["primaryImageSmall"], safe=":/")   # 有的文件名里有破折号等非英文字符
+        req = urllib.request.Request(url, headers=HEADERS)
+        img.write_bytes(urllib.request.urlopen(req, timeout=60).read())
+        time.sleep(0.3)
+    return o
 
 
 # ---------- 2. CLIP 筛照片：只要穿在人台上的正面照 ----------
@@ -108,6 +136,7 @@ VIEWS = {   # CLIP 会比较照片和每句话有多像，取最像的那句
 }
 VIEW_CN = {"front": "人台正面", "flat": "平铺", "side": "侧面", "two": "两件", "no_neck": "没有人台", "bad_mask": "抠图异常"}
 BULGE_MAX = 1.5   # 裙摆比衣服还高一半，现实里不会有，说明 SAM 只抠到了一部分
+BULGE_MIN = 0.2   # 比最窄的直筒裙（约 0.3）还窄很多：深色衣服上 SAM 只抠到中间一条（12-03 实测 0.11）
 NECK_MAX = 0.15   # 剪影最上面 6% 的总宽度 ÷ 高度，超过就当作没有人台（平铺）
 
 
@@ -193,16 +222,23 @@ def contact_sheet(rows, file):
         else:
             why = {"no_neck": f"顶部宽 {r['view_p']:.2f}", "bad_mask": f"膨胀度 {r['view_p']:.2f}"}.get(r["view"], f"CLIP {r['view_p']:.0%}")
             ax.set_title(f"剔除：{VIEW_CN[r['view']]}（{why}）\n{r['date'][:10]}", fontsize=7, color="crimson")
-    fig.suptitle("Met Costume Institute · 膨胀度（下摆最宽处 ÷ 剪影高度）从小到大；最后是 CLIP 剔除的照片   黄线 = 下摆最宽处", fontsize=9)
-    fig.tight_layout()
-    fig.savefig(file, dpi=130)
+    fig.suptitle("Met Costume Institute · 膨胀度（下摆最宽处 ÷ 剪影高度）从小到大；最后是 CLIP 剔除的照片   黄线 = 下摆最宽处", fontsize=9,
+                 y=1 - 0.15 / fig.get_figheight())         # 拼图很长时标题贴着最上面，不压住第一排
+    fig.tight_layout(rect=(0, 0, 1, 1 - 0.45 / fig.get_figheight()))
+    fig.savefig(file, dpi=70)                  # 150 件的拼图很长，dpi 130 有 17 MB；70 约 5 MB
 
 
 def main():
     from ultralytics import SAM
 
     print(f"1. 抓取 {N} 件公有领域服装")
-    objs = collect(N)
+    if ONLY_QUERY:                               # 只试一个搜索词：结果放 raw/，不动正式的 samples/
+        objs, out_csv, out_png = collect(N, (ONLY_QUERY,)), RAW / f"test_{ONLY_QUERY.replace(' ', '_')}.csv", \
+            RAW / f"test_{ONLY_QUERY.replace(' ', '_')}.png"
+    else:                                        # 约 2/3 普通款 + 1/3 夸张款；原来的 30 件仍在普通款的最前面
+        plain = collect(N - N // 3, ("dress",))
+        objs = plain + collect(N // 3, FANCY, skip={o["objectID"] for o in plain})
+        out_csv, out_png = OUT / "costume_sample.csv", OUT / "costume_sample.png"
     paths = [IMG_DIR / f"met_{o['objectID']}.jpg" for o in objs]
     print("2. CLIP 筛照片")
     views = clip_views(paths)
@@ -218,7 +254,7 @@ def main():
             if k is None:
                 print(f"  抠图失败：{o['objectID']}")
                 r["keep"] = False
-            elif k["bulge"] > BULGE_MAX:
+            elif k["bulge"] > BULGE_MAX or k["bulge"] < BULGE_MIN:
                 r.update(keep=False, view="bad_mask", view_p=k["bulge"])
             elif k["neck"] > NECK_MAX:
                 r.update(keep=False, view="no_neck", view_p=k["neck"])
@@ -228,17 +264,17 @@ def main():
     kept = sorted([r for r in rows if r["keep"]], key=lambda r: r["bulge"])
     dropped = [r for r in rows if not r["keep"]]
     keys = ["id", "name", "date", "title", "view", "view_p", "keep", "bulge", "hem_w", "height", "neck"]
-    with open(OUT / "costume_sample.csv", "w", newline="") as f:
+    with open(out_csv, "w", newline="") as f:
         w = csv.DictWriter(f, fieldnames=keys)
         w.writeheader()
         for r in kept + dropped:
             w.writerow({k: r[k] for k in keys})
-    contact_sheet(kept + dropped, OUT / "costume_sample.png")
+    contact_sheet(kept + dropped, out_png)
     b = [r["bulge"] for r in kept]
     print(f"保留 {len(kept)} 件：膨胀度 {min(b):.2f} – {max(b):.2f}，中位数 {np.median(b):.2f}；"
           f"剔除 {len(dropped)} 件（" + "、".join(f"{VIEW_CN[v]} {sum(r['view'] == v for r in dropped)}"
                                        for v in VIEW_CN if any(r['view'] == v for r in dropped)) + "）")
-    print("已保存 samples/costume_sample.png、samples/costume_sample.csv")
+    print(f"已保存 {out_png.relative_to(HERE)}、{out_csv.relative_to(HERE)}")
 
 
 if __name__ == "__main__":
