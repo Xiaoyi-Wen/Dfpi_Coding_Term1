@@ -42,7 +42,7 @@ SUMMARIES = DATA / "summaries.json"
 MCP_DIR = HERE.parent / "tools" / "blender_mcp" / "mcp"           # 仓库根目录下的 tools/blender_mcp（需自行克隆）
 UV = shutil.which("uv") or "/opt/homebrew/bin/uv"
 OLLAMA_URL = "http://localhost:11434/api/chat"
-OLLAMA_MODEL = os.environ.get("DINER_MODEL", "qwen3-coder:30b")
+OLLAMA_MODEL = os.environ.get("DINER_MODEL", "qwen3:4b")       # 小模型（2.5 GB），写一段总结足够；原来用 qwen3-coder:30b
 SEARCH_TOP = 40                                   # 搜索时取最相似的多少篇做汉堡
 FAKE_BLENDER = os.environ.get("DINER_FAKE_BLENDER") == "1"      # 只给开发时测试用：不经过 MCP，直接在本进程里跑 bpy
 
@@ -136,12 +136,14 @@ def summarise(topic, label, articles):
     prompt = (f"Below are {len(articles)} news articles about '{topic}' from: {label}.\n"
               "Write one paragraph of 60 to 90 words that tells a reader what happened in this topic in that period. "
               "Mention the specific companies and events. Plain text only, no list, no heading. "
-              "Use only what is in the articles.\n\n" + listing)
+              "Use only what is in the articles.\n\n" + listing +
+              "\n\n/no_think")                    # qwen3 默认会先输出一段"思考草稿"，这句让它直接给答案
     body = {"model": OLLAMA_MODEL, "messages": [{"role": "user", "content": prompt}], "stream": False,
             "options": {"temperature": 0, "num_ctx": 12288}}
     req = urllib.request.Request(OLLAMA_URL, data=json.dumps(body).encode("utf-8"), headers={"Content-Type": "application/json"})
     with urllib.request.urlopen(req, timeout=600) as resp:
-        return json.loads(resp.read())["message"]["content"].strip()
+        text = json.loads(resp.read())["message"]["content"]
+    return text.split("</think>")[-1].strip()            # 万一还有草稿残留，只留 </think> 后面的正文
 
 
 # ---------------- 网页接口 ----------------
