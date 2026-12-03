@@ -201,7 +201,7 @@ def add_food(match, x, y=0.0):
     return ob, size_cm, footprint
 
 
-def add_camera_and_light(sc, n, half=None, cx=None, elev_deg=35, target_y=-0.05):
+def add_camera_and_light(sc, n, half=None, cx=None, elev_deg=35, target_y=-0.05, target_z=0.02):
     cx = (n - 1) * GAP / 2 if cx is None else cx
     cam = bpy.data.objects.new("Camera", bpy.data.cameras.new("Camera"))
     sc.collection.objects.link(cam)
@@ -209,10 +209,10 @@ def add_camera_and_light(sc, n, half=None, cx=None, elev_deg=35, target_y=-0.05)
     half = half or (n - 1) * GAP / 2 + PLATE_R + 0.06      # 画面要装下的半宽
     dist = max(0.55, half / math.tan(math.atan(18 / 50)) * 1.05)
     elev = math.radians(elev_deg)
-    cam.location = (cx, target_y - dist * math.cos(elev), dist * math.sin(elev))
+    cam.location = (cx, target_y - dist * math.cos(elev), target_z + dist * math.sin(elev))
     target = bpy.data.objects.new("CamTarget", None)
     sc.collection.objects.link(target)
-    target.location = (cx, target_y, 0.02)
+    target.location = (cx, target_y, target_z)
     c = cam.constraints.new("TRACK_TO"); c.target = target
     c.track_axis = "TRACK_NEGATIVE_Z"; c.up_axis = "UP_Y"
     sc.camera = cam
@@ -278,37 +278,98 @@ def dish_layout(radii, gap=0.006):
 def add_dish_card(matches, plate_r):
     """盘子前面一张卡片：每篇新闻一行（食物 · 重量 · 标题）"""
     lines = [f"{m['food'].replace('-', ' ')} {m['weight_g']:g} g  ·  " +
-             (m["title"] if len(m["title"]) <= 52 else m["title"][:50].rstrip() + "…") for m in matches]
+             (m["title"] if len(m["title"]) <= 46 else m["title"][:44].rstrip() + "…") for m in matches]
     tilt = math.radians(35)                                   # 卡片往后躺得更平，不挡住盘子
-    h = 0.02 + 0.0105 * len(lines)
+    h = 0.016 + 0.0088 * len(lines)
     y = -plate_r - 0.03 - h / 2 * math.cos(tilt)
     zc = h / 2 * math.sin(tilt)
     bpy.ops.mesh.primitive_cube_add(size=1, location=(0, y, zc))
     card = bpy.context.object
     card.name = "Card"
-    card.scale = (0.36, 0.002, h); card.rotation_euler = (tilt - math.pi / 2, 0, 0)
+    card.scale = (0.30, 0.002, h); card.rotation_euler = (tilt - math.pi / 2, 0, 0)
     card.data.materials.append(bpy.data.materials.get("card") or material("card", (0.96, 0.94, 0.88), 0.7))
     cu = bpy.data.curves.new("cardtext", "FONT")
-    cu.body = "\n".join(lines); cu.size = 0.0082; cu.align_x = "LEFT"; cu.align_y = "TOP"
+    cu.body = "\n".join(lines); cu.size = 0.0068; cu.align_x = "LEFT"; cu.align_y = "TOP"
     t = bpy.data.objects.new("CardText", cu)
     bpy.context.scene.collection.objects.link(t)
     t.rotation_euler = (tilt, 0, 0)
     up = Vector((0, math.cos(tilt), math.sin(tilt))); normal = Vector((0, -math.sin(tilt), math.cos(tilt)))
-    t.location = Vector((-0.165, y, zc)) + up * (h / 2 - 0.01) + normal * 0.0015
+    t.location = Vector((-0.138, y, zc)) + up * (h / 2 - 0.008) + normal * 0.0015
     t.data.materials.append(bpy.data.materials.get("ink0") or material("ink0", (0.02, 0.015, 0.01), 0.8))
     return card
 
 
-def build_dish(matches):
-    """所有食物摆进一个盘子，变成一盘菜；返回 场景、每块尺寸、盘子半径"""
+def heap_up(obs, radii, overlap=0.45, sink=0.3):
+    """把食物堆成一堆：最大的一块放在盘心，其余从大到小，每块都尽量靠近盘心、可以压在已放好的食物上
+    （两块的中心距离只要 ≥ overlap × 两块半径之和就行，所以会互相挤、叠在一起）。
+    高度：从上往下"射线"探测这块脚下已有食物的高度，取中间值（不是最高点），再往下陷 sink × 自身厚度，
+    像被压进去一样，所以几块会互相嵌在一起。"""
+    order = sorted(range(len(obs)), key=lambda i: -radii[i])
+    placed = []
+    dg = bpy.context.evaluated_depsgraph_get
+    for ob in obs:                                            # 还没摆的先挪到远处，免得"射线"碰到它们
+        ob.location.z -= 10
+    for i in order:
+        ob, r = obs[i], radii[i]
+        ob.location.z += 10
+        best = (0.0, 0.0)
+        for step in range(0, 200):                            # 从盘心往外找第一个够近又不完全重合的位置
+            d = step * 0.003
+            hit = None
+            for j in range(max(1, step * 3)):
+                a = j / max(1, step * 3) * math.tau + 0.7 + i
+                x, y = d * math.cos(a), d * math.sin(a)
+                if all(math.hypot(x - px, y - py) >= overlap * (r + pr) for px, py, pr in placed):
+                    hit = (x, y); break
+            if hit:
+                best = hit; break
+        bpy.context.view_layer.update()
+        pts = [ob.matrix_world @ Vector(c) for c in ob.bound_box]
+        lo = Vector([min(p[k] for p in pts) for k in range(3)]); hi = Vector([max(p[k] for p in pts) for k in range(3)])
+        cx, cy = (lo.x + hi.x) / 2, (lo.y + hi.y) / 2
+        # 这块落下去的地方，已有食物最高到哪里（5×5 个点往下探）
+        hits = []
+        for u in range(5):
+            for v in range(5):
+                px = best[0] + (u / 4 - 0.5) * (hi.x - lo.x) * 0.8
+                py = best[1] + (v / 4 - 0.5) * (hi.y - lo.y) * 0.8
+                ok, loc, *_ = bpy.context.scene.ray_cast(dg(), Vector((px, py, 2.0)), Vector((0, 0, -1)))
+                hits.append(loc.z if ok else PLATE_TOP)
+        top = sorted(hits)[len(hits) // 2]                     # 脚下高度的中间值
+        z0 = max(PLATE_TOP, top - sink * (hi.z - lo.z)) if top > PLATE_TOP else PLATE_TOP
+        ob.location += Vector((best[0] - cx, best[1] - cy, z0 - lo.z))
+        bpy.context.view_layer.update()
+        placed.append((best[0], best[1], r))
+    # 合并成一个物体：一盘菜 = 一个实体
+    ctx = {"active_object": obs[order[0]], "selected_editable_objects": obs, "selected_objects": obs}
+    with bpy.context.temp_override(**ctx):
+        bpy.ops.object.join()
+    dish = obs[order[0]]
+    dish.name = "Dish"
+    bpy.context.view_layer.update()
+    pts = [dish.matrix_world @ Vector(c) for c in dish.bound_box]
+    lo = Vector([min(p[k] for p in pts) for k in range(3)]); hi = Vector([max(p[k] for p in pts) for k in range(3)])
+    dish.location.x -= (lo.x + hi.x) / 2; dish.location.y -= (lo.y + hi.y) / 2     # 整堆挪到盘子正中
+    flat = max(hi.x - lo.x, hi.y - lo.y) / 2 + 0.015
+    return dish, flat, [round((hi[k] - lo[k]) * 100, 1) for k in range(3)]
+
+
+def build_dish(matches, style="heap"):
+    """所有食物放进一个盘子。style="heap"：堆成一个实体（默认）；style="spread"：在盘里分开摆"""
     sc = new_scene()
     obs, sizes, radii = [], [], []
     for m in matches:                                         # 先全部导入到原点，量好占地大小
         ob, size, r = add_food(m, 0.0)
         obs.append(ob); sizes.append(size); radii.append(r)
-    pos, flat = dish_layout(radii)
-    for ob, (x, y) in zip(obs, pos):
-        ob.location.x += x; ob.location.y += y
+    if style == "heap":
+        dish, flat, dish_size = heap_up(obs, radii)
+        heap_h = dish_size[2] / 100
+        print(f"[摆盘] 整堆尺寸 {dish_size} cm")
+    else:
+        heap_h = 0.04
+        pos, flat = dish_layout(radii)
+        for ob, (x, y) in zip(obs, pos):
+            ob.location.x += x; ob.location.y += y
     # 盘子剖面里平底半径 8 cm、盘沿宽 5 cm：平底不够大时只拉大平底
     plate_r = max(PLATE_R, flat + (PLATE_R - 0.080))
     add_plate(0.0, plate_r)
@@ -316,22 +377,23 @@ def build_dish(matches):
     card = add_dish_card(matches, plate_r)
     bpy.ops.object.select_all(action="DESELECT")
     bpy.context.view_layer.objects.active = None
-    add_camera_and_light(sc, max(2, len(matches) // 2), half=plate_r + 0.06, cx=0.0, elev_deg=50,
-                         target_y=(card.location.y - card.scale.z / 2) / 2)    # 画面中心在盘子和卡片中间
+    add_camera_and_light(sc, max(2, len(matches) // 2), half=plate_r + 0.06, cx=0.0, elev_deg=40,
+                         target_y=(card.location.y - card.scale.z / 2) / 2,   # 画面中心在盘子和卡片中间
+                         target_z=heap_h * 0.4)
     return sc, sizes, plate_r
 
 
 if __name__ == "__main__" and "--" in sys.argv:
     args = sys.argv[sys.argv.index("--") + 1:]
-    one_dish = "--dish" in args                               # 加 --dish：全部摆进一个盘子
-    args = [a for a in args if a != "--dish"]
+    one_dish = "--dish" in args or "--spread" in args          # --dish：堆成一个实体；--spread：一盘里分开摆
+    style = "spread" if "--spread" in args else "heap"
+    args = [a for a in args if a not in ("--dish", "--spread")]
     out, ids = args[0], args[1:]
-    import json
-    from food_match import KITCHEN
-    k = {str(a["id"]): a for a in json.load(open(KITCHEN, encoding="utf-8"))["articles"]}
-    matches = FoodMatcher().match_bag([k[i] for i in ids])
+    from food_match import load_news
+    news = load_news()
+    matches = FoodMatcher().match_bag([news[i] for i in ids])
     if one_dish:
-        sc, sizes, plate_r = build_dish(matches)
+        sc, sizes, plate_r = build_dish(matches, style)
         sc.render.resolution_x, sc.render.resolution_y = 1400, 1150
         print(f"[摆盘] 一盘菜，盘子直径 {plate_r * 200:.0f} cm")
     else:
