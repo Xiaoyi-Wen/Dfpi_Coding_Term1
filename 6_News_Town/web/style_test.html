@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>News Town · Style test</title>
+<style>
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #F6E7DC; }
+  canvas { display: block; }
+  #note { position: fixed; left: 16px; bottom: 14px; color: #2E3A59; font: 15px/1.5 Georgia, serif;
+          background: rgba(244,235,221,.85); padding: 8px 14px; border: 1px solid #2E3A59; }
+</style>
+<!-- three.js 用项目 5 的那份（r170）。从仓库根目录起网页服务：python3 -m http.server -->
+<script type="importmap">{"imports": {"three": "../../5_News_Dance/web/three.module.min.js"}}</script>
+</head>
+<body>
+<div id="note">Style test · pastel symmetric town · drag to look, 1 / 2 / 3 to switch view</div>
+<script type="module">
+import * as THREE from "three";
+import * as S from "./lib/town_style.js";
+import { makeFacade } from "./street/buildings.js";
+
+await S.fontsReady();
+const renderer = S.makeRenderer();
+const scene = new THREE.Scene();
+S.setupScene(scene);
+const camera = S.makeCamera();
+S.onResize(renderer, camera);
+
+// 地面：一段 16 m 宽、40 m 长的街
+const ground = new THREE.Mesh(new THREE.PlaneGeometry(16, 40), S.mat.ground(4, 10));
+ground.rotation.x = -Math.PI / 2;
+ground.receiveShadow = true;
+scene.add(ground);
+
+// 左边餐厅、右边服装店，面对面（左右对称）
+const left = makeFacade({ name: "The Daily Plate", sub: "restaurant", color: S.SHOP.restaurant });
+left.group.position.set(-8, 0, -6);
+left.group.rotation.y = Math.PI / 2;
+scene.add(left.group);
+const right = makeFacade({ name: "Headline Couture", sub: "boutique", color: S.SHOP.boutique });
+right.group.position.set(8, 0, -6);
+right.group.rotation.y = -Math.PI / 2;
+scene.add(right.group);
+
+// 正中一个展台（店内展品的样子）
+const ped = S.makePedestal({ backdrop: S.SHOP.boutique });
+ped.position.set(0, 0, -14);
+scene.add(ped);
+const sample = new THREE.Mesh(new THREE.TorusKnotGeometry(0.28, 0.1, 160, 24),
+  new THREE.MeshStandardMaterial({ color: 0xC0563A, roughness: 0.6 }));   // 代替写实展品
+sample.position.set(0, ped.userData.topY + 0.45, -14);
+sample.castShadow = true;
+scene.add(sample);
+
+// 三个视角：1 = 街上第一人称，2 = 看左边店面，3 = 进店机位（正对展台）
+const views = {
+  1: { pos: new THREE.Vector3(0, 1.6, 10), look: new THREE.Vector3(0, 1.8, -10) },
+  2: { pos: new THREE.Vector3(2, 1.6, -6), look: new THREE.Vector3(-8, 3.2, -6) },
+  3: (() => { const s = S.frontalShot(new THREE.Vector3(0, ped.userData.topY + 0.45, -14)); return { pos: s.position, look: s.lookAt }; })(),
+};
+let yaw = 0, pitch = 0, base = views[1];
+function setView(k) { base = views[k]; yaw = pitch = 0; }
+addEventListener("keydown", e => { if (views[e.key]) setView(e.key); });
+let drag = null;
+addEventListener("pointerdown", e => drag = { x: e.clientX, y: e.clientY, yaw, pitch });
+addEventListener("pointerup", () => drag = null);
+addEventListener("pointermove", e => {
+  if (!drag) return;
+  yaw = drag.yaw - (e.clientX - drag.x) * 0.003;
+  pitch = Math.max(-0.6, Math.min(0.6, drag.pitch - (e.clientY - drag.y) * 0.003));
+});
+
+const tmp = new THREE.Vector3(), q = new THREE.Quaternion();
+renderer.setAnimationLoop(t => {
+  sample.rotation.y = t / 2000;
+  camera.position.lerp(base.pos, 0.08);
+  tmp.copy(base.look).sub(base.pos).normalize();
+  tmp.applyAxisAngle(new THREE.Vector3(0, 1, 0), yaw);
+  tmp.y += pitch;
+  camera.lookAt(tmp.add(camera.position));
+  renderer.render(scene, camera);
+});
+setView(1);
+window.__ready = true;
+</script>
+</body>
+</html>
