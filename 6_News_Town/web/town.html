@@ -1,0 +1,86 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>News Town</title>
+<style>
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #F6E7DC; }
+  canvas { display: block; cursor: pointer; }
+  .panel { position: fixed; color: #2E3A59; font: 15px/1.45 "DM Serif Display", Georgia, serif;
+           background: rgba(244,235,221,.92); border: 1px solid #2E3A59; padding: 8px 14px; }
+  #title { left: 16px; top: 14px; font-size: 13px; letter-spacing: .04em; }
+  #title b { font-size: 18px; letter-spacing: .02em; }
+  #prompt { left: 50%; bottom: 42px; transform: translateX(-50%); font-size: 18px; display: none; }
+  #station { left: 50%; bottom: 36px; transform: translateX(-50%); max-width: 60ch; text-align: center; display: none; }
+  #station .sub { font-size: 13px; opacity: .75; margin-top: 4px; }
+  #bag { right: 16px; top: 14px; }
+</style>
+<!-- three.js 用项目 5 的那份（r170）。从仓库根目录起网页服务：python3 -m http.server -->
+<script type="importmap">{"imports": {"three": "../../5_News_Dance/web/three.module.min.js"}}</script>
+</head>
+<body>
+<div id="title" class="panel"><b>News Town</b><br>Click to look around · W A S D to walk · E to enter</div>
+<div id="bag" class="panel">Bag · <span id="bagN">0</span> stories</div>
+<div id="prompt" class="panel"></div>
+<div id="station" class="panel"><div id="stMsg"></div><div class="sub">W A S D or Esc to step back into the street</div></div>
+<script type="module">
+import * as THREE from "three";
+import * as S from "./lib/town_style.js";
+import { buildTown, LAYOUT } from "./street/town.js";
+import { makeSky } from "./street/sky.js";
+import { Player } from "./street/player.js";
+import { ThirdPerson } from "./street/third_person.js";
+import { NewsTV } from "./tv/tv.js";
+
+await S.fontsReady();
+const renderer = S.makeRenderer();
+const scene = new THREE.Scene();
+const { sun } = S.setupScene(scene, { fogNear: 45, fogFar: 160 });
+sun.position.set(-22, 34, 18);
+sun.shadow.camera.left = -36; sun.shadow.camera.right = 36; sun.shadow.camera.top = 40; sun.shadow.camera.bottom = -40;
+sun.target.position.set(0, 0, -8);
+const camera = S.makeCamera();
+S.onResize(renderer, camera);
+
+const sky = makeSky();
+scene.add(sky.group);
+
+// 电器行橱窗里的电视（电视会话做的模块）；播报数据读不到也不影响逛街
+let tv = null;
+try {
+  tv = new NewsTV();
+  await tv.load("../raw/tv/");
+} catch (e) { console.warn("电视的播报数据没读到，先不放电视：", e); tv = null; }
+
+const town = buildTown(scene, { tv });
+const player = new Player();
+player.group.position.copy(LAYOUT.spawn);
+player.group.rotation.y = Math.PI;               // 面朝镇子里（-z）
+scene.add(player.group);
+
+// 屏幕上的提示
+const $ = id => document.getElementById(id);
+const hud = {
+  prompt(t) { $("prompt").style.display = t ? "block" : "none"; $("prompt").textContent = t; },
+  station(st) {
+    $("station").style.display = st && st.message ? "block" : "none";
+    $("stMsg").textContent = st && st.message ? st.message : "";
+    if (st) this.prompt("");
+  },
+};
+const tp = new ThirdPerson({ camera, player, dom: renderer.domElement, walkable: town.walkable,
+                             cameraFree: town.cameraFree, stations: town.stations, hud });
+
+const clock = new THREE.Clock();
+renderer.setAnimationLoop(() => {
+  const dt = Math.min(clock.getDelta(), 0.05);
+  tp.update(dt);
+  if (tv) tv.update(dt);
+  sky.update(dt);
+  renderer.render(scene, camera);
+});
+window.__town = { scene, camera, player, tp, town, tv };
+</script>
+</body>
+</html>
