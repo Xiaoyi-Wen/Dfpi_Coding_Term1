@@ -68,9 +68,24 @@ def material(name, color, rough=0.85):
     return m
 
 
-def new_scene():
-    # 清空场景。不用 read_factory_settings：经 MCP 调开着的 Blender 时会被插件的安全检查拒绝
+_CTX = None
+
+
+def clear_scene():
+    """清空成空白场景。不用 read_factory_settings：经 MCP 调开着的 Blender 时会被插件的安全检查拒绝。
+    经 MCP 在开着的 Blender 里跑时，read_homefile 之后当前窗口会变成空，导入模型等操作会报
+    context is incorrect，所以清完把窗口接回来（-b 后台没有窗口，跳过）。写法来自「后端」会话（backend.md 第 3 节）。"""
+    global _CTX
     bpy.ops.wm.read_homefile(use_empty=True, use_factory_startup=True)
+    wm = bpy.context.window_manager
+    if bpy.context.window is None and wm.windows:
+        w = wm.windows[0]
+        _CTX = bpy.context.temp_override(window=w, screen=w.screen)
+        _CTX.__enter__()
+
+
+def new_scene():
+    clear_scene()
     sc = bpy.context.scene
     engines = [e.identifier for e in bpy.types.RenderSettings.bl_rna.properties["engine"].enum_items]
     sc.render.engine = next((e for e in engines if "EEVEE" in e), "CYCLES")
