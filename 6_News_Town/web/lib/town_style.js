@@ -214,6 +214,104 @@ export function makeSign(text, { width = 3, height = 0.7, color = PALETTE.cream,
   return box;
 }
 
+// ---------- 立体字：DM Serif Display 的字形轮廓挤出成实心字（招牌、门牌用） ----------
+// 轮廓文件 fonts/DMSerifDisplay.outlines.json 由 scripts/make_font_outlines.py 从 TTF 转出（OFL 许可）。
+//   const t = makeText3D("The Daily Plate", { size: 0.32, depth: 0.06 });   // size = 大写字母高度（米）
+//   t.position.set(0, 3.2, 0.02); facade.add(t);
+// 原点在文字底线正中，字面朝 +z，从 z = 0 往前凸出 depth。轮廓文件是异步读的：先返回空的 Group，读到后再把字放进去，
+// 调用方不用等；t.ready 是一个 Promise，t.userData.width 在读到后才有。
+// face / side：字面和侧面颜色（默认深藏青字面、略浅的侧面，侧面受光不同，看起来就有厚度）。
+let _outlines = null;
+function loadOutlines() {
+  if (!_outlines) _outlines = fetch(new URL("fonts/DMSerifDisplay.outlines.json", import.meta.url)).then(r => r.json());
+  return _outlines;
+}
+// SVG 路径（只有绝对坐标 M L H V Q C Z，SVGPathPen 输出的就是这些）→ ShapePath，同时平移、缩放、翻正 y
+function pathInto(sp, d, ox, k) {
+  const tok = d.match(/[MLHVQCZ]|-?[\d.]+(?:e-?\d+)?/gi) || [];
+  let i = 0, x = 0, y = 0;
+  const num = () => +tok[i++];
+  const P = (px, py) => [ox + px * k, py * k];
+  while (i < tok.length) {
+    const c = tok[i++];
+    if (c === "M") { x = num(); y = num(); sp.moveTo(...P(x, y)); }
+    else if (c === "L") { x = num(); y = num(); sp.lineTo(...P(x, y)); }
+    else if (c === "H") { x = num(); sp.lineTo(...P(x, y)); }
+    else if (c === "V") { y = num(); sp.lineTo(...P(x, y)); }
+    else if (c === "Q") { const cx = num(), cy = num(); x = num(); y = num(); sp.quadraticCurveTo(...P(cx, cy), ...P(x, y)); }
+    else if (c === "C") { const a = num(), b = num(), cx = num(), cy = num(); x = num(); y = num(); sp.bezierCurveTo(...P(a, b), ...P(cx, cy), ...P(x, y)); }
+    else if (c === "Z" || c === "z") { /* 子路径结束：ShapePath 遇到下一个 moveTo 自己分开 */ }
+  }
+}
+export function makeText3D(text, { size = 0.3, depth = 0.05, face = PALETTE.ink, side = null, bevel = true,
+                                   letterSpacing = 0, maxWidth = Infinity } = {}) {
+  const g = new THREE.Group();
+  g.name = `text3d:${text}`;
+  g.ready = loadOutlines().then(font => {
+    const k0 = size / (font.capHeight || font.unitsPerEm * 0.7);       // 字体单位 → 米
+    let adv = 0;
+    for (const ch of text) adv += ((font.glyphs[ch] || font.glyphs[" "]).adv) + letterSpacing * font.unitsPerEm;
+    const k = Math.min(k0, maxWidth / adv);                                // 太长就整体缩小，不超过 maxWidth
+    const sp = new THREE.ShapePath();
+    let x = -adv * k / 2;
+    for (const ch of text) {
+      const gl = font.glyphs[ch] || font.glyphs[" "];
+      if (gl.d) pathInto(sp, gl.d, x, k);
+      x += (gl.adv + letterSpacing * font.unitsPerEm) * k;
+    }
+    const shapes = sp.toShapes(false);
+    const geo = new THREE.ExtrudeGeometry(shapes, {
+      depth, curveSegments: 5, bevelEnabled: bevel,
+      bevelThickness: Math.min(depth * 0.25, size * 0.03), bevelSize: size * 0.018, bevelSegments: 2,
+    });
+    const faceM = matte(face, { grain: false, rough: 0.6 });
+    const sideM = side != null ? matte(side, { grain: false, rough: 0.7 })
+                               : matte(new THREE.Color(face).lerp(new THREE.Color(PALETTE.cream), 0.18).getHex(), { grain: false, rough: 0.7 });
+    const mesh = new THREE.Mesh(geo, [faceM, sideM]);
+    mesh.castShadow = true;
+    g.add(mesh);
+    g.userData.width = adv * k;
+    return g;
+  }).catch(e => { console.warn("立体字的字形轮廓没读到：", e); return g; });
+  return g;
+}
+
+// ---------- 立体字招牌：底板 + 凸起的边框条 + 凸起的立体字（参数和 makeSign 一样，可以直接替换） ----------
+// 原点在底板正中，底板正面在 z = depth / 2，字从这里往前凸出。返回 Group（.ready 等字放好）。
+export function makeSign3D(text, { width = 3, height = 0.7, color = PALETTE.cream, ink = PALETTE.ink,
+                                   sub = "", depth = 0.08, textScale = 1 } = {}) {
+  const g = new THREE.Group();
+  g.name = `sign3d:${text}`;
+  const board = new THREE.Mesh(new THREE.BoxGeometry(width, height, depth),
+    [matte(ink, { grain: false }), matte(ink, { grain: false }), matte(ink, { grain: false }),
+     matte(ink, { grain: false }), matte(color), matte(ink, { grain: false })]);
+  board.castShadow = true; board.receiveShadow = true;
+  g.add(board);
+  // 内框：四根凸起的细条（不是画上去的线）
+  const zf = depth / 2, m = height * 0.09, t = height * 0.03, fd = 0.014;
+  const bar = (w, h, x, y) => {
+    const b = new THREE.Mesh(new THREE.BoxGeometry(w, h, fd), matte(ink, { grain: false, rough: 0.6 }));
+    b.position.set(x, y, zf + fd / 2); b.castShadow = true; g.add(b);
+  };
+  bar(width - 2 * m, t, 0, height / 2 - m); bar(width - 2 * m, t, 0, -height / 2 + m);
+  bar(t, height - 2 * m, -width / 2 + m, 0); bar(t, height - 2 * m, width / 2 - m, 0);
+  // 字：有小字时大字偏上
+  const size = height * (sub ? 0.34 : 0.44) * textScale;          // textScale：底板又宽又扁时把字放大
+  const tDepth = Math.min(0.06, Math.max(0.02, height * 0.07));
+  const main = makeText3D(text, { size, depth: tDepth, face: ink, maxWidth: width * 0.84 });
+  main.position.set(0, sub ? -height * 0.02 - (textScale - 1) * size * 0.3 : -size / 2, zf);
+  g.add(main);
+  const parts = [main.ready];
+  if (sub) {
+    const s = makeText3D(sub.toUpperCase(), { size: height * 0.085, depth: tDepth * 0.4, face: ink, bevel: false,
+                                              letterSpacing: 0.18, maxWidth: width * 0.8 });
+    s.position.set(0, -height * 0.3, zf);
+    g.add(s); parts.push(s.ready);
+  }
+  g.ready = Promise.all(parts).then(() => g);
+  return g;
+}
+
 // ---------- 条纹遮篷：店色 + 奶白竖条，下沿波浪边 ----------
 export function makeAwning(width, { color, depth = 1.2, drop = 0.35, stripes = null, slope = 0.55 } = {}) {
   const n = stripes ?? Math.max(6, Math.round(width / 0.32)) | 1;    // 单数条，两边对称
