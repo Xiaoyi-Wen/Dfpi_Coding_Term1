@@ -30,7 +30,8 @@ export function makeFacade({ name = "", sub = "", color, width = 7, height = 7.5
   const wall = S.mat.wall(color), trim = S.mat.trim();
   const add = adder(g);
   const front = shopfront && !plain && !vitrine;
-  const floorY = height * (front ? 0.56 : 0.52);          // 店面版一楼高一点：遮篷上面要放一行立体字店名
+  const lowSign = (front || vitrine) && !plain;           // 店名放在一楼门 / 橱窗上方（店面版、电器行）
+  const floorY = height * (lowSign ? 0.56 : 0.52);        // 这时一楼高一点：遮篷上面要放一行立体字店名
   // 店面版的两扇橱窗（洞口）：中心 x、下沿、宽、高
   const SW = { x: width * 0.3, y0: 0.75, w: width * 0.26, h: 1.9 };
 
@@ -111,7 +112,7 @@ export function makeFacade({ name = "", sub = "", color, width = 7, height = 7.5
   }
 
   let sign = null;
-  if (front) {
+  if (lowSign) {
     // 遮篷压低一点、短一点；店名做成立体字，钉在遮篷上方、一楼顶上那段墙上（正对门，街上抬头就看得到）
     const aw = S.makeAwning(width - 0.6, { color, depth: 1.0, slope: 0.42, drop: 0.3 });
     aw.position.set(0, 3.42, 0.05);
@@ -205,15 +206,15 @@ export function makeTheatre({ name = "News Ball", sub = "the theatre", color = S
     add(new THREE.BoxGeometry(1.5, 2.2, 0.08), trim, sx * (width / 2 - 1.3), 2.2, 0.03 - porch);
     add(new THREE.BoxGeometry(1.25, 1.95, 0.05), S.mat.wall(S.PALETTE.cream), sx * (width / 2 - 1.3), 2.2, 0.08 - porch);
   }
-  // 招牌：横梁正面
-  // 店名：立体字直接钉在门廊横梁正面（横梁高 0.7 m，前面在 z = 0.6），像古典建筑檐壁上的题字；下面一行小字
+  // 店名：大号立体字立在山花（酒红三角墙）正中、横梁上面，奶白字面 + 金色侧边，从街口就看得清；
+  // 横梁正面只留一行小字 THE THEATRE
   const sign = new THREE.Group();
   sign.position.set(0, beamY, 0.6);
-  const big = S.makeText3D(name, { size: 0.34, depth: 0.06, face: S.PALETTE.ink, maxWidth: width * 0.62 });
-  big.position.y = 0.27; sign.add(big);
+  const big = S.makeText3D(name, { size: 0.62, depth: 0.16, face: S.PALETTE.cream, side: 0xC9A45C, maxWidth: pw * 1.15 });
+  big.position.set(0, 0.86, -0.04); sign.add(big);
   if (sub) {
-    const small = S.makeText3D(sub.toUpperCase(), { size: 0.075, depth: 0.02, face: S.PALETTE.ink, bevel: false, letterSpacing: 0.2 });
-    small.position.y = 0.09; sign.add(small);
+    const small = S.makeText3D(sub.toUpperCase(), { size: 0.2, depth: 0.05, face: S.PALETTE.ink, bevel: false, letterSpacing: 0.25 });
+    small.position.y = 0.25; sign.add(small);
   }
   g.add(sign);
   // 檐口
