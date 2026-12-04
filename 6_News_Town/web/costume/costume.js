@@ -289,7 +289,7 @@ export function makeCostumeShop({ api = "/api/costume", getBag = null, fetchJSON
                         garments: slots.filter(s => s.garment).length }; },
     help() {                                                     // 几条提示用 " | " 分开（网页会把连续空格并成一个）
       if (!slots.length) return state === "error" ? "Esc: leave" : "Opening the atelier… | Esc: leave";
-      if (phase === "tag") return "← →: turn the tag | ↑ ↓: read on" + (tag.ready ? " | E: fitting room" : "") + " | X: back to the rail | Esc: leave";
+      if (phase === "tag") return (tag.ready ? "E: fitting room | " : "") + "← →: turn the tag | X: back";   // 短一点：吊牌下面已经有按钮，窄窗口也不折行
       if (phase === "fitting") return "E: back to the rail | Esc: leave";
       const nav = slots.length > 1 ? `← →: ${cur + 1} of ${slots.length} | ` : "";
       return nav + "E: try this on | Esc: leave";
