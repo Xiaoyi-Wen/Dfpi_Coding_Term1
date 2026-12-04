@@ -413,12 +413,13 @@ export class NewsTV {
   }
 
   // 看电视的机位（世界坐标）：正对主机屏幕、和屏幕同高，远近按镜头的视角和画面比例自动算，
-  // 保证三台电视（约 2.1 m 宽，留边按 2.6 m 算）都在画面里。从第三人称的距离（约 6 m）看，屏幕字幕太小读不清，
+  // 框住 1.8 m 宽 × 1.4 m 高：主机（0.9 m 宽）整台在画面里、占大半，两边小电视露出一部分（12-03 用户要求画面再大一点；
+  // 原来框 2.6 × 1.5 m 放下三台，主机显得小）。从第三人称的距离（约 6 m）看，屏幕字幕太小读不清，
   // 所以小镇里按 E 开始播报时，请把镜头缓动到这里；播完（tv.state === "done"）或玩家走开再回到第三人称。
   watchShot(camera) {
     const vf = THREE.MathUtils.degToRad(camera ? camera.fov : 50), aspect = camera ? camera.aspect : 16 / 9;
     const hf = 2 * Math.atan(Math.tan(vf / 2) * aspect);
-    const distance = Math.max(2.6 / 2 / Math.tan(hf / 2), 1.5 / 2 / Math.tan(vf / 2));   // 留一点边：2.6 m 宽、1.5 m 高
+    const distance = Math.max(1.8 / 2 / Math.tan(hf / 2), 1.4 / 2 / Math.tan(vf / 2));   // 1.8 m 宽、1.4 m 高
     this.group.updateWorldMatrix(true, false);
     const target = new THREE.Vector3(0, this.mainScreenY, -0.5).applyMatrix4(this.group.matrixWorld);
     const position = new THREE.Vector3(0, this.mainScreenY, -0.5 + distance).applyMatrix4(this.group.matrixWorld);
