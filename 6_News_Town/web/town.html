@@ -22,7 +22,10 @@
   #flash { left: 50%; top: 18px; transform: translateX(-50%); font-size: 16px; display: none; }
 </style>
 <!-- three.js 用项目 5 的那份（r170）。从仓库根目录起网页服务：python3 -m http.server -->
-<script type="importmap">{"imports": {"three": "../../5_News_Dance/web/three.module.min.js"}}</script>
+<script type="importmap">{"imports": {
+  "three": "../../5_News_Dance/web/three.module.min.js",
+  "three/addons/": "./lib/addons/"
+}}</script>
 </head>
 <body>
 <div id="title" class="panel"><b>News Town</b><br>Click to look around · W A S D to walk · E to enter</div>
