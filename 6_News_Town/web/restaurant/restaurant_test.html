@@ -1,0 +1,114 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>News Town · Restaurant test</title>
+<style>
+  :root { --apricot: #F6E7DC; --cream: #F4EBDD; --ink: #2E3A59; --mustard: #E3B448; }
+  html, body { margin: 0; height: 100%; background: var(--apricot); overflow: hidden;
+               font-family: Georgia, "Times New Roman", serif; color: var(--ink); }
+  canvas { display: block; }
+  #hud { position: fixed; left: 16px; top: 16px; font-size: 14px; line-height: 1.5;
+         background: var(--cream); border: 2px solid var(--ink); outline: 1px solid var(--ink); outline-offset: 3px;
+         padding: 10px 14px; max-width: 48ch; }
+  #hud b { font-weight: normal; text-decoration: underline; text-decoration-color: var(--mustard); text-decoration-thickness: 3px; }
+  button { margin-top: 8px; font: inherit; padding: 4px 12px; cursor: pointer; background: var(--mustard);
+           color: var(--ink); border: 1.5px solid var(--ink); }
+</style>
+<!-- three.js 用项目 5 那份 r170（从仓库根目录起网页服务：python3 -m http.server）。
+     GLTFLoader 暂时从 jsdelivr 取 r170 的 examples/jsm；等「小镇街道」把它放进 web/lib/ 后改成本地路径。 -->
+<script type="importmap">{"imports": {
+  "three": "../../../5_News_Dance/web/three.module.min.js",
+  "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"
+}}</script>
+</head>
+<body>
+<div id="hud">
+  <div>餐厅测试 · 按 <b>E</b> 或点按钮"点菜"；机位 <b>1</b> 进店机位（restaurant.shot()）· <b>2</b> 从店外正面看整个店内<br>
+  默认用<b>模拟后端</b>：排队 2 秒 → 制作 4 秒 → 载入 <code>raw/restaurant/&lt;key&gt;/</code> 里已做好的菜（<code>?key=</code> 指定，要先用 Blender 做好）。<br>
+  <code>?api=/api/restaurant</code> 改用真的 server.py；<code>?facade=0</code> 去掉街道的店面盒子。</div>
+  <div id="st">loading…</div>
+  <button id="go">Order (E)</button> <button id="stop">Stop</button>
+</div>
+<script type="module">
+import * as THREE from "three";
+import * as S from "../lib/town_style.js";
+import { makeFacade } from "../street/buildings.js";
+import { makeRestaurant } from "./restaurant.js";
+
+const q = new URLSearchParams(location.search);
+const SAMPLE = q.get("key") || "9c116034a2";            // 今日 5 篇：肉丸、苹果、燕麦棒、果酱吐司、吐司
+const BAG = ["3194181", "3194377", "3194381", "3194462", "3194696"];
+
+// 模拟后端：返回的字段和 server.py 约定的一样（backend.md 第 4 节）
+function mockFetch() {
+  let t0 = null;
+  const dir = `/6_News_Town/raw/restaurant/${SAMPLE}/`;
+  return async (url, opts) => {
+    if (url.endsWith("/start")) { t0 = performance.now(); return { ok: true, key: SAMPLE, state: "queued", position: 2 }; }
+    if (url.includes("/status/")) {
+      const s = (performance.now() - t0) / 1000;
+      if (s < 2) return { ok: true, key: SAMPLE, state: "queued", position: s < 1 ? 2 : 1 };
+      if (s < 6) return { ok: true, key: SAMPLE, state: "running", progress: (s - 2) / 4, step: "摆盘", seconds: s - 2 };
+      return { ok: true, key: SAMPLE, state: "done", progress: 1, files: ["dish.glb", "dish.png", "matches.json"].map(f => dir + f) };
+    }
+    const r = await fetch(url, opts);                       // matches.json 之类的静态文件
+    if (!r.ok) throw new Error(`${url} → HTTP ${r.status}`);
+    return r.json();
+  };
+}
+
+await S.fontsReady();
+const renderer = S.makeRenderer();
+const scene = new THREE.Scene();
+S.setupScene(scene);
+const camera = S.makeCamera();
+S.onResize(renderer, camera);
+
+const ground = new THREE.Mesh(new THREE.PlaneGeometry(60, 60), S.mat.ground(30, 30));
+ground.rotation.x = -Math.PI / 2; ground.receiveShadow = true; scene.add(ground);
+
+// 和小镇里一样：餐厅放进街道的店面（7 × 6 m 的盒子），店面正面朝 +z
+const facade = q.get("facade") === "0" ? { group: new THREE.Group() }
+  : makeFacade({ name: "The Daily Plate", sub: "restaurant", color: S.SHOP.restaurant });
+scene.add(facade.group);
+const restaurant = makeRestaurant({
+  api: q.get("api") || "/api/restaurant",
+  getBag: () => BAG,
+  fetchJSON: q.get("api") ? undefined : mockFetch(),
+});
+facade.group.add(restaurant.group);
+
+let view = 1;
+function setView() {
+  if (view === 1) {
+    const s = restaurant.shot(camera);
+    camera.position.copy(s.position); camera.lookAt(s.lookAt);
+  } else {
+    camera.position.set(0, 2.2, 3.5); camera.lookAt(0, 1.3, -3);
+  }
+}
+addEventListener("keydown", e => {
+  if (e.key === "1" || e.key === "2") { view = +e.key; setView(); }
+  if (e.key.toLowerCase() === "e") restaurant.start();
+});
+addEventListener("resize", setView);
+document.getElementById("go").onclick = () => restaurant.start();
+document.getElementById("stop").onclick = () => restaurant.stop();
+setView();
+
+const st = document.getElementById("st");
+const clock = new THREE.Clock();
+renderer.setAnimationLoop(() => {
+  const dt = Math.min(clock.getDelta(), 0.1);
+  restaurant.update(dt);
+  const s = restaurant.status();
+  st.textContent = `state: ${s.state}${s.key ? ` · key ${s.key}` : ""}${s.info && s.info.progress != null ? ` · progress ${Math.round(s.info.progress * 100)}%` : ""}${s.matches ? ` · ${s.matches} dishes` : ""} · triangles ${renderer.info.render.triangles}`;
+  renderer.render(scene, camera);
+});
+window.__restaurant = restaurant;
+window.__renderer = renderer;
+</script>
+</body>
+</html>
