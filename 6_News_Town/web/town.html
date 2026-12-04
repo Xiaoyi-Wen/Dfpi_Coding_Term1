@@ -96,7 +96,8 @@ const hud = {
     $("stMsg").textContent = st && st.message ? st.message : "";
     $("stSub").textContent = st && st.help ? "" : st && st.stayOnMove ? "Esc to step back into the street" : "W A S D or Esc to step back into the street";
     if (st) this.prompt("");
-    $("bag").style.display = st && st.id === "kiosk" ? "none" : "block";   // 挑选面板也在右上，打开时先藏起袋子
+    // 报刊亭：挑选面板也在右上；各店（needsBag）：店里用不到袋子，还会挡住店里的按钮 → 都先藏起，回到街上再显示
+    $("bag").style.display = st && (st.id === "kiosk" || st.needsBag) ? "none" : "block";
   },
 };
 // 右上角的袋子 + 小人报童包上的数字
