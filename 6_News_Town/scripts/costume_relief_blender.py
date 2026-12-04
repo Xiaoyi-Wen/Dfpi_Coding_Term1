@@ -165,10 +165,16 @@ def stand(x0, top, depth, cream, navy):
 def scene(n):
     pink, stone = matte("pink", PINK), matte("stone", STONE)
     width = (n - 1) * SPACING + 1.9
-    add("primitive_plane_add", stone, size=1, location=(0, 0, 0)).scale = (width + 6, 14, 1)
-    wall = add("primitive_plane_add", pink, size=1, location=(0, 1.0, 2.0))
+    # 镜头距离：画面宽度装下几件衣服和展台，左右各留一点边（8 件时以前会切掉最边上两件）
+    dist = (width / 2) / math.tan(math.radians(19.8)) * 1.12
+    dist = max(dist, 6.3)                                     # 只有 1–2 件时别贴太近：上下要装下人台头和展台（约 2.2 米高）
+    # 墙和地面跟着镜头距离放大：拉远时不露出墙顶、墙边
+    span = 2 * (dist + 1.0) * math.tan(math.radians(19.8)) + 2
+    wall_h = 1.2 + (dist + 1.0) * math.tan(math.radians(10.2)) + 1.0
+    add("primitive_plane_add", stone, size=1, location=(0, 0, 0)).scale = (span + 2, 14 + dist, 1)
+    wall = add("primitive_plane_add", pink, size=1, location=(0, 1.0, wall_h / 2 - 0.25))
     wall.rotation_euler = (math.radians(90), 0, 0)
-    wall.scale = (width + 6, 4.5, 1)
+    wall.scale = (span, wall_h, 1)
 
     world = bpy.data.worlds.new("world")
     world.use_nodes = True
@@ -188,8 +194,6 @@ def scene(n):
     cam_d.lens = 50
     cam = bpy.data.objects.new("cam", cam_d)
     bpy.context.collection.objects.link(cam)
-    dist = (width / 2) / math.tan(math.radians(19.8)) * 0.92     # 画面宽度刚好装下几件衣服和展台
-    dist = max(dist, 6.3)                                     # 只有 1–2 件时别贴太近：上下要装下人台头和展台（约 2.2 米高）
     cam.location = (0, -dist, 1.2)
     cam.rotation_euler = (math.radians(90), 0, 0)             # 正面、水平、居中
     bpy.context.scene.camera = cam
