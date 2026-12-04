@@ -11,6 +11,7 @@
 结果都在 raw/costume/<key>/：
   bag.json        这袋新闻的编号（start 写）
   garments.json   每篇新闻配到哪件衣服 + 给 Blender 的文件路径（start 写，网页不等 Blender 就能列出来）
+  story.json      吊牌背面：每篇新闻的日期、字数、原文链接、原文分段、模糊/强化词（start 写；原文有版权，只在本机）
   front_<k>.png、back_<k>.png、grid_<k>.npz   第 k 件衣服的正 / 背面贴图和高度网格（start 写）
   progress.json   Blender 运行中的进度；error.json 出错说明（Blender 脚本写）
   shop.png        橱窗渲染图
@@ -29,8 +30,8 @@ HERE = Path(__file__).resolve().parent              # 6_News_Town/scripts
 ROOT = HERE.parent                                  # 6_News_Town/
 OUT = ROOT / "raw" / "costume"
 SCRIPT = HERE / "costume_relief_blender.py"
-FILES = ["costume.glb", "shop.png", "garments.json"]
-EARLY = ["garments.json"]                           # 还没做好时就能给网页的文件
+FILES = ["costume.glb", "shop.png", "garments.json", "story.json"]
+EARLY = ["garments.json", "story.json"]             # 还没做好时就能给网页的文件（人台、说明牌、吊牌）
 ARTICLES = [(ROOT / "raw" / "today" / "articles.jsonl", ROOT / "raw" / "today" / "images"),   # 今日报纸
             (ROOT.parent / "3_News_Kitchen" / "data" / "articles.jsonl", None)]               # 历史新闻
 _LIB = None
@@ -82,6 +83,9 @@ def start(ids):
     d = OUT / key
     if all((d / f).exists() for f in ("costume.glb", *EARLY)):   # 做过了
         return key
+    if (d / "costume.glb").exists() and (d / "garments.json").exists():   # 12-04 以前做好的袋：只补吊牌
+        _write(d / "story.json", [story(c) for c in cards(ids)])
+        return key
     L = _library()
     lib = json.loads((L.LIB / "index.json").read_text(encoding="utf-8"))   # 79 件，按膨胀度从小到大
     d.mkdir(parents=True, exist_ok=True)
@@ -99,7 +103,16 @@ def start(ids):
                           grid=str(grid.relative_to(ROOT)), texture=str(f.relative_to(ROOT)),
                           texture_back=str(b.relative_to(ROOT))))
     _write(d / "garments.json", items)
+    _write(d / "story.json", [story(c) for c in cards(ids)])
     return key
+
+
+def story(c, per=3):
+    """吊牌背面的内容：新闻原文（卡片里分好的句子，每 3 句一段）+ 这篇的模糊/强化词（网页上标出来）"""
+    sents = c.get("sentences") or [c.get("excerpt", "")]
+    return dict(news_id=str(c["id"]), title=c["title"], date=c.get("date", ""), words=c.get("words", 0),
+                link=c.get("link", ""), hedge_words=sorted({w for w, _ in c.get("hedge_words", [])}),
+                paragraphs=[" ".join(sents[i:i + per]) for i in range(0, len(sents), per)])
 
 
 def _write(path, obj):
