@@ -39,6 +39,9 @@ def _script_dir(name):
 
 SCRIPTS = _script_dir("food_plate_blender.py")
 sys.path.insert(0, str(SCRIPTS))
+import importlib
+import food_match
+importlib.reload(food_match)                         # Blender 一直开着：改过 food_match.py 后要重新载入，否则还在用旧的配对
 from food_match import FoodMatcher, FOOD_DIR          # noqa: E402
 
 # 小镇统一调色板（总规划"粉彩对称小镇"；以后由 web/lib/town_style.js 统一，这里先照抄颜色）

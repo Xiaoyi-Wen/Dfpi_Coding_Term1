@@ -4,8 +4,8 @@
 新闻卡片 = 一篇新闻分析一次的全部结果，各店只读卡片，不各自重新分析。make_card(article) 做一张，
 存到 raw/cards/<id>.json（里面有句子原文，有版权，不上传）。卡片里有：
     id、date、title、link、excerpt、image_file、words            新闻本身
-    entity_share、hedge_density、entity_words、hedge_words       spaCy en_core_web_trf + 项目 3 的词表（和 kitchen.json 同一套规则）
-    ranks {entity_share, hedge_density, words}                   在 433 篇历史新闻里的排名（0–1）
+    lean_per100、hedge_density、entity_words、hedge_words        spaCy en_core_web_trf + 项目 3 的词表（和 kitchen.json 同一套规则）
+    ranks {lean_per100, hedge_density, words}                    在 433 篇历史新闻里的排名（0–1）
     sentences、handwriting                                       spaCy en_core_web_sm 分句（和项目 5 同一套）→ E4 笔迹折线
     palette                                                      配图里最鲜艳的 4 种颜色（项目 5 的服装取色）
     topic {main, second, p}                                      话题分类器（暂定版，只有剧院可能用）
@@ -18,7 +18,7 @@
 今天的新闻也拿这把"尺子"量，所以同一篇新闻永远排在同一个位置，和袋子里还有哪几篇无关。
 
 三个数值（卡片里的名字 ← kitchen.json 里的名字）：
-    entity_share   ← lean_share   实体词占比：实体词 ÷（实体词 + 模糊/强化词）
+    lean_per100    ← lean_per100  实体密度：每 100 词里有几个实体词
     hedge_density  ← fat_per100   模糊/强化词密度：每 100 词里有几个
     words          ← words        正文词数
 
@@ -44,7 +44,7 @@ REPO = HERE.parent
 KITCHEN = REPO / "3_News_Kitchen" / "data" / "kitchen.json"
 REFERENCE = HERE / "data" / "rank_reference.json"
 
-FIELDS = {"entity_share": "lean_share", "hedge_density": "fat_per100", "words": "words"}   # 卡片名字 ← kitchen.json 名字
+FIELDS = {"lean_per100": "lean_per100", "hedge_density": "fat_per100", "words": "words"}   # 卡片名字 ← kitchen.json 名字
 CARDS = HERE / "raw" / "cards"
 HISTORY_IMAGES = REPO / "3_News_Kitchen" / "data" / "images"
 CLASSIFIER = HERE / "data" / "topic_classifier.joblib"
@@ -82,7 +82,7 @@ def rank(field, value):
 
 
 def ranks(values):
-    """一次算好卡片需要的三个排名：{"entity_share": ..., "hedge_density": ..., "words": ...}"""
+    """一次算好卡片需要的三个排名：{"lean_per100": ..., "hedge_density": ..., "words": ...}"""
     return {f: round(rank(f, values[f]), 4) for f in FIELDS}
 
 
@@ -119,7 +119,7 @@ def entity_hedge(article):
            and not t.is_stop and not t.text.startswith(("’", "'"))]
     hedge = [t for t in toks if t.lower_ in K.FAT]
     n = max(1, len(toks))
-    return dict(entity_share=round(len(ent) / max(1, len(ent) + len(hedge)), 3),
+    return dict(lean_per100=round(len(ent) / n * 100, 2),
                 hedge_density=round(len(hedge) / n * 100, 2),
                 entity_words=Counter(t.text for t in ent).most_common(K.N_LEAN),
                 hedge_words=Counter(t.lower_ for t in hedge).most_common(K.N_FAT))
@@ -189,8 +189,8 @@ def make_card(article, image_dir=HISTORY_IMAGES, save=True):
     words = int(article.get("words") or len(body.split()))
     card = dict(id=str(article["id"]), date=article["date"], title=article["title"], link=article.get("link", ""),
                 excerpt=article.get("excerpt", ""), image_file=article.get("image_file", ""), words=words,
-                entity_share=eh["entity_share"], hedge_density=eh["hedge_density"],
-                ranks=ranks(dict(entity_share=eh["entity_share"], hedge_density=eh["hedge_density"], words=words)),
+                lean_per100=eh["lean_per100"], hedge_density=eh["hedge_density"],
+                ranks=ranks(dict(lean_per100=eh["lean_per100"], hedge_density=eh["hedge_density"], words=words)),
                 entity_words=eh["entity_words"], hedge_words=eh["hedge_words"],
                 sentences=sents, handwriting=handwriting(sents),
                 palette=palette(Path(image_dir) / article["image_file"] if article.get("image_file") else None),
@@ -210,8 +210,8 @@ def load_card(news_id):
 # ---------- 数字汇总表（可以上传）----------
 INDEX_CSV = HERE / "data" / "cards_index.csv"
 TODAY_INDEX = HERE / "raw" / "today" / "index.json"
-INDEX_COLUMNS = ["id", "date", "title", "stack", "words", "entity_share", "hedge_density",
-                 "rank_entity_share", "rank_hedge_density", "rank_words", "n_sentences",
+INDEX_COLUMNS = ["id", "date", "title", "stack", "words", "lean_per100", "hedge_density",
+                 "rank_lean_per100", "rank_hedge_density", "rank_words", "n_sentences",
                  "topic_main", "topic_second", "topic_p"]
 
 
@@ -232,8 +232,8 @@ def write_index(path=INDEX_CSV, ids=None):
             continue
         t = c.get("topic") or {}
         rows.append(dict(id=c["id"], date=c["date"], title=c["title"], stack=stack.get(c["id"], ""),
-                         words=c["words"], entity_share=c["entity_share"], hedge_density=c["hedge_density"],
-                         rank_entity_share=c["ranks"]["entity_share"], rank_hedge_density=c["ranks"]["hedge_density"],
+                         words=c["words"], lean_per100=c["lean_per100"], hedge_density=c["hedge_density"],
+                         rank_lean_per100=c["ranks"]["lean_per100"], rank_hedge_density=c["ranks"]["hedge_density"],
                          rank_words=c["ranks"]["words"], n_sentences=len(c["sentences"]),
                          topic_main=t.get("main", ""), topic_second=t.get("second", ""), topic_p=t.get("p", "")))
     rows.sort(key=lambda r: (r["date"], r["id"]), reverse=True)
@@ -262,10 +262,10 @@ def _self_check():
             v = float(a[k])
             shop = float((raw < v).mean() + 0.5 * (raw == v).mean())
             worst = max(worst, abs(shop - rank(f, v)))
-    print(f"[2] 和两家店现有算法比：{len(arts)} 篇 × 3 个数值，最大差 {worst:.2e}（0 = 完全一致）")
+    print(f"[2] 和排名公式比：{len(arts)} 篇 × {len(FIELDS)} 个数值，最大差 {worst:.2e}（0 = 完全一致）")
 
     print("[3] 举例：")
-    for f, v in [("hedge_density", 2.0), ("hedge_density", 0.0), ("entity_share", 0.9), ("words", 800)]:
+    for f, v in [("hedge_density", 2.0), ("hedge_density", 0.0), ("lean_per100", 15), ("words", 800)]:
         print(f"    {f} = {v:<5} → 排名 {rank(f, v):.2f}")
 
 

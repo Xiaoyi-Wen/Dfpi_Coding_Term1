@@ -9,7 +9,7 @@
 //   （等待中关掉后右上角留一个 "Read the dancers' résumés" 按钮，可以再打开）。
 // 视频做好后：按钮不再出现；简历如果开着就留着，底栏醒目地提示演出就绪，用户接着看或者点 × 直接看表演。
 // 照片：Blender 第 1 帧亮相图（lineup.png）按 layout.json 里每人的位置裁出来；亮相图出来前先显示"正在拍照"。
-// 数据：show.json 的 dancers（theatre_backend.py 写进去的 text = 新闻原文逐句、link、entity_share、hedge_density）。
+// 数据：show.json 的 dancers（theatre_backend.py 写进去的 text = 新闻原文逐句、link、lean_per100、hedge_density）。
 //
 // 用法（theatre.js）：
 //   const r = new Resume();
@@ -282,7 +282,6 @@ export class Resume {
 
   // ---------------------------------------------------------------- 一张简历的内容（分割线排版）
   _pageHTML(d) {
-    const pct = (v) => v == null ? "—" : `${Math.round(v * 100)}%`;
     const text = (d.text && d.text.length) ? d.text : [];
     return `
       <div class="head">
@@ -300,7 +299,9 @@ export class Resume {
         <dt>Length</dt><dd>${esc(d.words)} words · ${esc(d.sentences)} sentences</dd>
         <dt>Topic</dt><dd>${esc(d.topic)}${d.topic_p != null ? ` (p ${Number(d.topic_p).toFixed(2)})` : ""}</dd>
         <dt>Voice</dt><dd>${esc(d.note)} · ${Number(d.freq).toFixed(1)} Hz</dd>
-        <dt>Named things</dt><dd>${pct(d.entity_share)}</dd>
+        ${d.lean_per100 != null
+          ? "<dt>Named things / 100 words</dt><dd>" + Number(d.lean_per100).toFixed(2) + "</dd>"
+          : "<dt>Named things</dt><dd>" + (d.entity_share == null ? "—" : Math.round(d.entity_share * 100) + "%") + "</dd>"}
         <dt>Hedges / 100 words</dt><dd>${d.hedge_density == null ? "—" : Number(d.hedge_density).toFixed(2)}</dd>
       </dl>
       <hr>

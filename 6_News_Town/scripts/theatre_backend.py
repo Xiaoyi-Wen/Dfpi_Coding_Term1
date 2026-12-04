@@ -216,7 +216,7 @@ def plan(ids):
             "floor": round(floor, 4), "x": round((i - (n - 1) / 2) * SPACING, 3),
             # 舞者简历用（等 Blender 渲染时网页显示）：新闻原文逐句、原文链接、两个数值。show.json 在 raw/ 里，不上传
             "text": list(c["sentences"]), "link": c.get("link", ""),
-            "entity_share": c.get("entity_share"), "hedge_density": c.get("hedge_density"),
+            "lean_per100": c.get("lean_per100"), "hedge_density": c.get("hedge_density"),
             "motion": np.round(mot, 4).tolist()})
     width = stage_width(n)
     walk_paths(dancers, width)

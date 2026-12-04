@@ -4,7 +4,7 @@
 每篇新闻配一种 NutritionVerse-3D 里"营养最像"的真实食物：
 
   新闻（新闻卡片的字段）              食物（NutritionVerse-3D 营养表）
-  实体占比 entity_share          ←→   蛋白质提供的热量占比（蛋白质 g × 4 ÷ 总热量）
+  实体密度 lean_per100           ←→   蛋白质提供的热量占比（蛋白质 g × 4 ÷ 总热量）
   模糊/强化词密度 hedge_density  ←→   每克热量（kcal / g）
   文章字数 words                 ←→   选这种食物的哪一块（见下）
 
@@ -14,7 +14,7 @@
 3. 同一袋里允许配到同一种食物，靠大小区分；如果连那一块也一样，就换重量最接近、还没用过的一块；
    只有 1 个模型的食物（龙虾、千层面等）只能重复用同一个。
 新闻的排名固定以全部历史新闻为参照，所以今天新抓的新闻也能用同一把尺子
-（只要给出 entity_share / hedge_density / words 三个数）。
+（只要给出 lean_per100 / hedge_density / words 三个数）。
 
 新闻的数值只在 load_news() 一个地方读取：读"新闻卡片"（scripts/news_cards.py 产出的 raw/cards/<id>.json），
 三个排名也直接用卡片里的 ranks。餐厅自己不分析新闻，也不自己定排名参照。
@@ -47,7 +47,7 @@ EXCLUDE = {"near-whole-chicken"}
 
 
 def load_news(ids):
-    """读这几篇新闻的卡片 → [卡片, ...]（字段：id、title、entity_share、hedge_density、words、ranks{...}）。
+    """读这几篇新闻的卡片 → [卡片, ...]（字段：id、title、lean_per100、hedge_density、words、ranks{...}）。
     餐厅只在这里读新闻。卡片由"新闻分析流水线"（scripts/news_cards.py）产出，存在 raw/cards/<id>.json；
     还没做过卡片的新闻，在这里现场做一张（每篇约 0.3 秒，第一次加载 spaCy 约 5 秒）：
     今日报纸的原文在 raw/today/articles.jsonl，历史新闻的原文在 3_News_Kitchen/data/articles.jsonl。
@@ -118,14 +118,17 @@ class FoodMatcher:
     @staticmethod
     def article_xy(card):
         """新闻的两个排名直接读卡片（排名参照 = 433 篇历史新闻，由 news_cards.py 统一算）"""
-        return np.array([card["ranks"]["entity_share"], card["ranks"]["hedge_density"]])
+        return np.array([card["ranks"]["lean_per100"], card["ranks"]["hedge_density"]])
 
     def match_bag(self, articles):
         """一袋新闻 → 每篇一种食物的一块（同种食物可以重复，同一块尽量不重复）"""
         used_models, out = set(), []
         for a in articles:
             q = self.article_xy(a)
-            i = int(np.argmin(((self.food_xy - q) ** 2).sum(1)))
+            dist = ((self.food_xy - q) ** 2).sum(1)
+            best = float(dist.min())
+            tied = np.flatnonzero(np.abs(dist - best) <= 1e-12)          # 营养坐标重合时距离一样
+            i = int(tied[int(a["id"]) % len(tied)])                      # 用新闻编号挑一个，同一篇每次相同
             name = self.names[i]; f = self.foods[name]
             models = f["models"]                                                   # 已按重量从小到大排好
             w = a["ranks"]["words"]                                                # 字数排名 → 选第几重的那块
@@ -138,7 +141,7 @@ class FoodMatcher:
             used_models.add(model["folder"])
             out.append({
                 "id": str(a.get("id", "")), "title": a.get("title", ""),
-                "article_rank": {"entity_share": round(q[0], 3), "hedge_booster_density": round(q[1], 3), "words": round(w, 3)},
+                "article_rank": {"lean_per100": round(q[0], 3), "hedge_booster_density": round(q[1], 3), "words": round(w, 3)},
                 "food": name, "piece": f"{k + 1}/{len(models)}", "piece_swapped": swapped,
                 "food_rank": {"protein_share": round(self.food_xy[i][0], 3), "kcal_per_g": round(self.food_xy[i][1], 3)},
                 "protein_share": round(f["protein_share"], 3), "kcal_per_g": round(f["kcal_per_g"], 2),
@@ -148,7 +151,8 @@ class FoodMatcher:
 
 
 def example_bag():
-    """示例新闻编号：按实体占比从低到高均匀取 5 篇，再随机加 3 篇（和最初的小样本同一袋）"""
+    """示例新闻编号：按实体占比从低到高均匀取 5 篇，再随机加 3 篇（和最初的小样本同一袋）。
+    这里只用旧的占比来挑哪 8 篇；配对本身读的是 lean_per100 的排名。"""
     import random
     k = json.load(open(KITCHEN, encoding="utf-8"))["articles"]
     ids5 = set(map(str, json.load(open(HERE.parent / "5_News_Dance" / "source" / "ids.json"))["ids"]))
@@ -166,7 +170,7 @@ if __name__ == "__main__":
     for r in m.match_bag(bag):
         ar, fr = r["article_rank"], r["food_rank"]
         print(f"{r['title'][:72]}")
-        print(f"   新闻排名：实体占比 {ar['entity_share']:.0%}  模糊/强化词密度 {ar['hedge_booster_density']:.0%}  字数 {ar['words']:.0%}")
+        print(f"   新闻排名：实体密度 {ar['lean_per100']:.0%}  模糊/强化词密度 {ar['hedge_booster_density']:.0%}  字数 {ar['words']:.0%}")
         print(f"   → {r['food']}   食物排名：蛋白质 {fr['protein_share']:.0%}  热量 {fr['kcal_per_g']:.0%}")
         print(f"     第 {r['piece']} 块（从小到大）{'（原定那块已被同袋用了，换了最接近的）' if r['piece_swapped'] else ''}"
               f"   模型 {r['model']}（{r['weight_g']:g} g）\n")

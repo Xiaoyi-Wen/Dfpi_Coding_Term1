@@ -388,7 +388,7 @@ function paginate(menu, pics) {
       g.textAlign = "left"; g.fillStyle = C.ink; g.font = `${BODY}px ${S.FONT.text}`;
       const rules = [
         "Every story becomes one real food, scanned in 3D (NutritionVerse-3D), served at its true weight.",
-        "Named things — people, companies, places — are the protein: the more of them, the higher the share of calories from protein.",
+        "Named things — people, companies, places — are the protein: the more of them in every 100 words, the higher the share of calories from protein.",
         "Hedges and boosters (“may”, “very”, “really”) are the empty calories: the more of them, the more calories per gram.",
         "Length picks the piece: a long story gets a heavier piece of its food.",
         "All the stories in your bag are heaped onto one plate.",
