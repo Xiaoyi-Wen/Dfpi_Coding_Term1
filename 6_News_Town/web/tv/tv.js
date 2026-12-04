@@ -36,6 +36,9 @@ export class NewsTV {
     this.group = new THREE.Group();
     this.group.name = "NewsTV";
     this.state = "idle";                     // idle 待机 / playing 播报中 / done 播完
+    this.waiting = false;                    // playing 里的"等声音"阶段：屏幕转加载圈，声音真正响起才开播
+    // 浏览器的声音列表是慢慢载入的（第一次 getVoices() 常常是空的），先叫它开始载
+    if (window.speechSynthesis) { speechSynthesis.getVoices(); speechSynthesis.addEventListener?.("voiceschanged", () => {}); }
     this.data = null;
     this.images = {};
     this.sentence = -1;                      // 正在念第几句
@@ -218,17 +221,36 @@ export class NewsTV {
   }
 
   // ---------- 播放 ----------
-  play() {
+  // 第一次播时浏览器的朗读引擎要先启动、声音列表可能还没载好，画面会比声音先走。
+  // 所以先进"等声音"阶段（屏幕画加载圈）：等到声音列表载好、第一句真正响起（onstart）才开始画播报画面。
+  async play() {
     if (!this.data) return;
     this.stop();
+    const token = this._token;
     this.state = "playing";
+    this.waiting = true;
+    this._waitStart = performance.now();
     this.sentence = -1;
+    await this._voicesReady(3000);
+    if (token !== this._token) return;          // 等的时候被停掉了
     this._next();
+  }
+
+  // 声音列表载好了吗：已经有就马上返回；否则等 voiceschanged，最多等 ms 毫秒
+  _voicesReady(ms) {
+    if (!window.speechSynthesis || speechSynthesis.getVoices().length) return Promise.resolve();
+    return new Promise(ok => {
+      const done = () => { speechSynthesis.removeEventListener?.("voiceschanged", done); clearTimeout(t); ok(); };
+      const t = setTimeout(done, ms);
+      speechSynthesis.addEventListener?.("voiceschanged", done);
+    });
   }
 
   stop() {
     this._token = (this._token || 0) + 1;    // 让还没念完的那一句的回调失效
     if (window.speechSynthesis) speechSynthesis.cancel();
+    clearTimeout(this._startTimer);
+    this.waiting = false;
     this.state = this.data ? "idle" : this.state;
     this.wordIndex = -1;
   }
@@ -274,12 +296,25 @@ export class NewsTV {
     // 有的声音不发"念到哪个词"的通知：这时按时间估算字幕进度
     this._wordTimer = null;                                    // 声音真正开始后才开始计时
     this._wordRate = 165 * u.rate / 60;                        // 每秒大约几个词
-    u.onstart = () => { if (token === this._token) this._wordTimer = performance.now(); };
+    u.onstart = () => {
+      if (token !== this._token) return;
+      clearTimeout(this._startTimer);
+      this.waiting = false;                                    // 声音响了：加载圈换成播报画面
+      this._wordTimer = performance.now();
+    };
+    // 等了 8 秒声音还没响（引擎卡住）：不再等，改成按时间假装念，画面照样往下走
+    if (this.waiting) this._startTimer = setTimeout(() => {
+      if (token !== this._token || !this.waiting) return;
+      speechSynthesis.cancel();
+      this._token++;
+      this._fakeSpeak(this._token, () => { const t2 = this._token; setTimeout(() => t2 === this._token && this._next(), 250); });
+    }, 8000);
     speechSynthesis.speak(u);
   }
 
   _fakeSpeak(token, done) {
     this.voiceName = "(no speech)";
+    this.waiting = false;
     this._gotBoundary = false;
     this._wordTimer = performance.now();
     this._wordRate = 2.6;
@@ -309,7 +344,8 @@ export class NewsTV {
     for (let x = 0; x < W; x += 80) c.fillRect(x, 0, 40, H - 56);
     c.fillStyle = "rgba(244,235,221,0.55)"; c.fillRect(0, 0, W, H);
 
-    if (this.state === "playing") this._drawShow(c); else this._drawIdle(c);
+    if (this.state === "playing" && this.waiting) this._drawLoading(c);
+    else if (this.state === "playing") this._drawShow(c); else this._drawIdle(c);
     this._drawBar(c);
     this._drawTicker(c);
     this.texture.needsUpdate = true;
@@ -334,6 +370,30 @@ export class NewsTV {
       c.fillText(this.state === "done" ? "Press E to watch again" : "Press E to watch", W / 2, by + 300);
       c.globalAlpha = 1;
     }
+  }
+
+  // 等声音时的画面：节目牌子 + 转圈的小点 + "Tuning in…"
+  _drawLoading(c) {
+    c.textAlign = "center"; c.textBaseline = "middle";
+    const bw = 900, bh = 380, bx = (W - bw) / 2, by = 130;
+    c.fillStyle = P.cream; c.fillRect(bx, by, bw, bh);
+    c.strokeStyle = P.ink; c.lineWidth = 4; c.strokeRect(bx + 10, by + 10, bw - 20, bh - 20);
+    c.lineWidth = 1.5; c.strokeRect(bx + 20, by + 20, bw - 40, bh - 40);
+    c.fillStyle = P.ink; c.font = font(60);
+    c.fillText("News Town Tonight", W / 2, by + 95);
+    // 加载圈：12 个小圆点围一圈，亮的那颗顺时针转，后面拖着渐淡的尾巴
+    const cx = W / 2, cy = by + 215, r = 50, n = 12;
+    const head = Math.floor((performance.now() - (this._waitStart || 0)) / 90) % n;
+    for (let i = 0; i < n; i++) {
+      const a = i / n * Math.PI * 2 - Math.PI / 2;
+      const age = (head - i + n) % n;                                                    // 0 = 最亮的那颗
+      c.globalAlpha = Math.max(0.15, 1 - age / 8);
+      c.fillStyle = age === 0 ? P.wine : P.ink;
+      c.beginPath(); c.arc(cx + Math.cos(a) * r, cy + Math.sin(a) * r, 8, 0, Math.PI * 2); c.fill();
+    }
+    c.globalAlpha = 1;
+    c.fillStyle = P.ink; c.font = font(30);
+    c.fillText("Tuning in…", W / 2, by + 320);
   }
 
   _drawShow(c) {
@@ -410,7 +470,7 @@ export class NewsTV {
     c.fillStyle = P.cream; c.font = font(28);
     c.textAlign = "left"; c.textBaseline = "middle";
     c.fillText("News Town Tonight", 22, 49);
-    if (this.state === "playing") {
+    if (this.state === "playing" && !this.waiting) {
       c.fillStyle = P.wine;
       c.beginPath(); c.arc(W - 140, 48, 9, 0, Math.PI * 2); c.fill();
       c.fillStyle = P.ink; c.font = font(28); c.fillText("Live", W - 122, 49);
@@ -461,7 +521,7 @@ export class NewsTV {
   status() {
     return { state: this.state, voice: this.voiceName, sentence: this.sentence,
              of: this.data ? this.data.sentences.length : 0, word: this.wordIndex,
-             story: this.story ? this.story.title : "", boundary: !!this._gotBoundary };
+             story: this.story ? this.story.title : "", boundary: !!this._gotBoundary, waiting: this.waiting };
   }
 }
 
