@@ -268,6 +268,8 @@ export function makeCostumeShop({ api = "/api/costume", getBag = null, fetchJSON
       if (k === "x" || k === "backspace") toRail();
     } else if (phase === "fitting") {
       if ((k === "e" || k === "enter" || k === "x" || k === "backspace") && fresh) toRail();
+      if (k === "arrowright" || k === "d") booth.turn(0.4);                         // 每按一下转约 23°
+      if (k === "arrowleft" || k === "a") booth.turn(-0.4);
     }
   });
   const ray = new THREE.Raycaster();
@@ -282,6 +284,17 @@ export function makeCostumeShop({ api = "/api/costume", getBag = null, fetchJSON
       const k = slots.findIndex(s => { let o = hit.object; while (o) { if (o === s.group) return true; o = o.parent; } return false; });
       if (k === cur) tryOn(); else go(k);
     });
+    // 试衣间：按住鼠标左右拖，小人在小圆台上跟着转（看衣服的侧面、背面）
+    let drag = null;
+    dom.addEventListener("pointerdown", (e) => {
+      if (!active || phase !== "fitting" || e.button !== 0) return;
+      drag = e.clientX; dom.style.cursor = "grabbing";
+    });
+    addEventListener("pointermove", (e) => {
+      if (drag === null) return;
+      booth.turn((e.clientX - drag) * 0.012); drag = e.clientX;
+    });
+    addEventListener("pointerup", () => { if (drag !== null) { drag = null; dom.style.cursor = ""; } });
   }
 
   const station = {
@@ -324,7 +337,7 @@ export function makeCostumeShop({ api = "/api/costume", getBag = null, fetchJSON
     help() {                                                     // 几条提示用 " | " 分开（网页会把连续空格并成一个）
       if (!slots.length) return state === "error" ? "Esc: leave" : "Opening the atelier… | Esc: leave";
       if (phase === "tag") return (tag.ready ? "E: fitting room | " : "") + "← →: turn the tag | X: back";   // 短一点：吊牌下面已经有按钮，窄窗口也不折行
-      if (phase === "fitting") return "E: back to the rail | Esc: leave";
+      if (phase === "fitting") return "Drag or ← →: turn her around | E: back to the rail | Esc: leave";
       const nav = slots.length > 1 ? `← →: ${cur + 1} of ${slots.length} | ` : "";
       return nav + "E: try this on | Esc: leave";
     },
@@ -593,7 +606,7 @@ function makeBooth() {
   const back = new THREE.Mesh(new THREE.BoxGeometry(W, Hr - 0.05, 0.04), own(S.mat.trim()));
   back.position.set(0, (Hr - 0.05) / 2, -0.3); back.receiveShadow = true; group.add(back);
 
-  let doll = null, worn = null, alpha = 0;
+  let doll = null, worn = null, alpha = 0, spin = 0, spun = false;   // spin：用户把她转到的角度
   function setAlpha(a) {
     alpha = a;
     group.visible = a > 0.01;
@@ -615,6 +628,7 @@ function makeBooth() {
         });
         group.add(doll.group);
       }
+      spin = 0; spun = false;                                    // 换一件：先回到正面
       if (worn) { doll.body.remove(worn); worn = null; }
       if (!slot || !slot.garment) return;
       worn = slot.garment.clone();
@@ -636,7 +650,8 @@ function makeBooth() {
       doll.body.add(worn);
       setAlpha(alpha);
     },
-    reset() { setAlpha(0); for (const c of curtains) c.scale.x = 1; },
+    reset() { setAlpha(0); for (const c of curtains) c.scale.x = 1; spin = 0; spun = false; },
+    turn(da) { spin += da; spun = true; },                       // 用户拖动 / 按 ← → 转她：之后不再自己左右摆
     update(dt, on, t) {
       const a = alpha + ((on ? 1 : 0) - alpha) * Math.min(1, dt * 4);
       if (Math.abs(a - alpha) > 0.002 || (on && alpha < 1) || (!on && alpha > 0)) setAlpha(a < 0.005 ? 0 : a > 0.995 ? 1 : a);
@@ -644,8 +659,11 @@ function makeBooth() {
       const open = on ? Math.min(1, Math.max(0, (t - 0.5) / 1.2)) : 0;
       const e = open * open * (3 - 2 * open);
       for (const c of curtains) c.scale.x = 1 - 0.82 * e;
-      // 小人轻轻左右转（±10°，不转到侧面）
-      if (doll) doll.group.rotation.y = on ? Math.sin(t * 0.7) * 0.17 * e : 0;
+      // 小人：没人动她时轻轻左右摆（±10°）；用户拖过以后停在拖到的角度（缓动过去，不是一下跳过去）
+      if (doll) {
+        const want = !on ? 0 : spun ? spin : Math.sin(t * 0.7) * 0.17 * e;
+        doll.group.rotation.y += (want - doll.group.rotation.y) * (spun ? Math.min(1, dt * 12) : 1);
+      }
     },
   };
 }
