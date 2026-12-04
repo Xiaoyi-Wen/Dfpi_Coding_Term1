@@ -403,7 +403,7 @@ function makeSlot(it, k, n) {
     });
   });
 
-  let garment = null, dropT = -1, alpha = 1;
+  let garment = null, dropT = -1, alpha = 1, fade = 1;
   return {
     group, tag, item: it, armMap: null,
     get garment() { return garment; },
@@ -423,7 +423,11 @@ function makeSlot(it, k, n) {
       // 移到两边慢慢淡出；进试衣间时整排一起淡出
       const ax = Math.abs(x), [f0, f1] = RAIL.fade;
       const want = railAlpha * (ax <= f0 ? 1 : Math.max(0, 1 - (ax - f0) / (f1 - f0)));
-      setAlpha(alpha + (want - alpha) * Math.min(1, dt * 6));
+      // 淡入淡出的进度 fade 单独记着、每帧都走（不能拿已经设到材质上的 alpha 来算：120 帧 / 秒时每帧变化小于 0.003，
+      // 被 setAlpha 挡住就永远卡在 5% 左右，试衣间里留个虚影）；很近了就直接到位
+      fade += (want - fade) * Math.min(1, dt * 6);
+      if (Math.abs(want - fade) < 0.01) fade = want;
+      setAlpha(fade);
       if (dropT >= 0 && garment) {                               // 做好了：从上面轻轻落到人台上
         dropT = Math.min(1, dropT + dt / 0.9);
         garment.position.y = PLINTH.h + GAP + Math.pow(1 - dropT, 3) * 0.6;
@@ -432,7 +436,8 @@ function makeSlot(it, k, n) {
     },
   };
   function setAlpha(a, force = false) {
-    if (!force && Math.abs(a - alpha) < 0.003) return;
+    if (!force && Math.abs(a - alpha) < 0.003 && a !== 0 && a !== 1) return;   // 到 0 / 1 时一定设上
+    if (a === alpha && !force) return;
     alpha = a;
     group.visible = a > 0.01;
     for (const m of mats) {
