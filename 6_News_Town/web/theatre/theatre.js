@@ -86,10 +86,12 @@ export class Theatre {
     add(new THREE.BoxGeometry(fw, sh + fw, 0.5), wine, -(sw + fw) / 2, cy + fw / 2, sz + 0.2);
     add(new THREE.BoxGeometry(fw, sh + fw, 0.5), wine, (sw + fw) / 2, cy + fw / 2, sz + 0.2);
     add(new THREE.BoxGeometry(sw + 2 * fw, fw, 0.5), wine, 0, sb + sh + fw / 2, sz + 0.2);
-    for (const [w, h, x, y] of [[0.08, sh, -sw / 2 - 0.04, cy], [0.08, sh, sw / 2 + 0.04, cy], [sw + 0.16, 0.08, 0, sb + sh + 0.04]])
+    // 奶白线脚比酒红框往台口里多伸 2 厘米、往前多凸 3 厘米：两块的面不能在同一个平面上，
+    // 不然显卡分不清谁在前面，镜头一动就红白交替地闪（用户 12-04 发现台口边框一直闪）
+    for (const [w, h, x, y] of [[0.10, sh, -sw / 2 - 0.03, cy], [0.10, sh, sw / 2 + 0.03, cy], [sw + 0.2, 0.10, 0, sb + sh + 0.03]])
       add(new THREE.BoxGeometry(w, h, 0.56), cream, x, y, sz + 0.2);
     add(new THREE.BoxGeometry(sw + 2 * fw, sb, 1.0), cream, 0, sb / 2, sz + 0.45);
-    add(new THREE.BoxGeometry(sw + 2 * fw, 0.06, 1.04), wine, 0, sb - 0.03, sz + 0.45);
+    add(new THREE.BoxGeometry(sw + 2 * fw + 0.04, 0.06, 1.04), wine, 0, sb - 0.04, sz + 0.45);   // 台唇上的酒红腰线：顶面比台面低 1 厘米，两头各多出 2 厘米
     // 台口上方的招牌
     const sign = S.makeSign("News Ball", { width: 3.2, height: 0.6, color: S.PALETTE.cream });
     (sign.group || sign).position.set(0, sb + sh + fw + 0.45, sz + 0.5); g.add(sign.group || sign);

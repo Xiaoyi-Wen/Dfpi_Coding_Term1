@@ -11,7 +11,8 @@ show.json 由 theatre_backend.py 的 start() 做好；这里只搭舞台、设�
             开跳后沿自己的笔迹动线走（show.json 的 path，由 theatre_backend.py 排好），谢幕时停在终点
   地面总谱  台前 16 列 × 台上话题行的小方砖：话题敲响时亮成这篇新闻的颜色，再慢慢退回奶白
   追光      每位舞者一盏柔和的聚光，颜色取自自己的服装；自己话题敲响时变亮
-  镜头      正面居中对称（小镇的签名构图），整场慢慢推近一点
+  背景 VJ   后墙前一块奶白边框的屏：每个话题一列圆点灯，敲响时亮起往上冲；底色跟着最近敲响的话题染色（沿用项目 5 的 LED 墙，改成粉彩）
+  镜头      正面居中对称（小镇的签名构图），整场不动（推近会让两边幕布的边一像素一像素地爬，看着像闪）
   时间      合跳 9 小节（每小节正好是一段 1.5 秒的循环，所以每小节开头都回到亮相姿势）+ 谢幕 1 小节（停在亮相姿势）
 
 运行：
@@ -260,6 +261,79 @@ def build_dancers(coll, P, model):
     return obs
 
 
+def build_vj(coll, P, width):
+    """背景 VJ 屏（用户 12-04 要求舞台别太单调，沿用项目 5 的背景）。
+    项目 5 是黑底 LED 墙 + 每个话题一条霓虹竖条；这里改成粉彩小镇的样子，和剧院融在一起：
+      · 后墙前面一块奶白边框的大屏（像舞台布景的一部分），夹在两边侧幕中间
+      · 每个台上话题一列圆点灯（3 个一排），颜色 = 这个话题的灯光色调淡；这个话题敲响时整列亮起、往上冲，再落回
+      · 屏的底色是淡淡的墨蓝灰，跟着最近敲响的话题慢慢染色（项目 5 的"背景换色"）
+    返回 (底屏, {话题: 点阵竖条})，动画在主流程每帧设"""
+    H_LO, H_HI = 0.35, 6.4; PW = width - 0.5; PH = H_HI - H_LO; y = 5.62
+    cream = bpy.data.materials["Cream"]
+    # 底屏：颜色用物体颜色（每帧设），微微自发光，所以不靠台上的灯也有一点亮
+    pm = bpy.data.materials.new("VJPanel"); pm.use_nodes = True; nt = pm.node_tree; pb = nt.nodes["Principled BSDF"]
+    oi = nt.nodes.new("ShaderNodeObjectInfo"); pb.inputs["Roughness"].default_value = 0.9
+    nt.links.new(oi.outputs["Color"], pb.inputs["Base Color"])
+    em = pb.inputs.get("Emission Color") or pb.inputs.get("Emission")
+    nt.links.new(oi.outputs["Color"], em); pb.inputs["Emission Strength"].default_value = 0.3
+    bpy.ops.mesh.primitive_plane_add(size=1, location=(0, y, (H_LO + H_HI) / 2), rotation=(math.radians(90), 0, 0))
+    panel = bpy.context.object; panel.name = "VJPanel"; panel.scale = (PW, PH, 1); panel.data.materials.append(pm)
+    for c in list(panel.users_collection): c.objects.unlink(panel)
+    coll.objects.link(panel)
+    # 奶白边框（比底屏凸出来，面都不重合）
+    fw = 0.16
+    for nm, sz, loc in [("Top", (PW + 2 * fw, 0.12, fw), (0, y - 0.04, H_HI + fw / 2)), ("Bottom", (PW + 2 * fw, 0.12, fw), (0, y - 0.04, H_LO - fw / 2)),
+                        ("L", (fw, 0.12, PH), (-(PW + fw) / 2, y - 0.04, (H_LO + H_HI) / 2)), ("R", (fw, 0.12, PH), ((PW + fw) / 2, y - 0.04, (H_LO + H_HI) / 2))]:
+        box(f"VJFrame{nm}", sz, loc, cream, coll)
+    # 点阵竖条：一块平面 + 着色器画圆点；物体颜色 = 话题色，自定义属性 vj = 亮到多高（0–1）
+    dm = bpy.data.materials.new("VJDots"); dm.use_nodes = True; nt = dm.node_tree
+    for k in ("surface_render_method", "blend_method"):
+        try: setattr(dm, k, "DITHERED" if k == "surface_render_method" else "HASHED")
+        except Exception: pass
+    out = nt.nodes["Material Output"]; nt.nodes.remove(nt.nodes["Principled BSDF"])
+    C = 3
+    n = max(1, len(P["topics_on"])); slot = PW / n; bw = min(slot * 0.62, 1.4); cell = bw / C; R = int(PH * 0.94 / cell)
+    def node(t, **kw):
+        nd = nt.nodes.new(t)
+        for k, v in kw.items(): setattr(nd, k, v)
+        return nd
+    def math_(op, a, b=None):
+        m_ = node("ShaderNodeMath", operation=op)
+        for i, v in enumerate((a, b)):
+            if v is None: continue
+            if isinstance(v, (int, float)): m_.inputs[i].default_value = v
+            else: nt.links.new(v, m_.inputs[i])
+        return m_.outputs[0]
+    tc = node("ShaderNodeTexCoord"); sep = node("ShaderNodeSeparateXYZ"); nt.links.new(tc.outputs["Generated"], sep.inputs[0])
+    gx, gy = math_("MULTIPLY", sep.outputs[0], C), math_("MULTIPLY", sep.outputs[1], R)
+    dx, dy = math_("SUBTRACT", math_("FRACT", gx), 0.5), math_("SUBTRACT", math_("FRACT", gy), 0.5)
+    dist = math_("SQRT", math_("ADD", math_("MULTIPLY", dx, dx), math_("MULTIPLY", dy, dy)))
+    dot = math_("LESS_THAN", dist, 0.36)                                       # 圆点
+    att = node("ShaderNodeAttribute", attribute_type="OBJECT", attribute_name="vj")
+    row = math_("DIVIDE", math_("ADD", math_("FLOOR", gy), 0.5), R)            # 这一排圆点的高度（0–1）
+    lit = math_("LESS_THAN", row, att.outputs["Fac"])
+    strength = math_("ADD", 1.1, math_("MULTIPLY", lit, 1.1))                  # 亮的点明显但不刺眼
+    # 没亮的点：实心，颜色 = 话题色调成很淡（几乎是底屏的颜色），只留一个淡淡的圆印。
+    # 不用半透明：半透明在 EEVEE 里是随机颗粒，视频里会一闪一闪
+    oi = node("ShaderNodeObjectInfo"); emis = node("ShaderNodeEmission")
+    mixc = node("ShaderNodeMix", data_type="RGBA"); mixc.inputs["A"].default_value = (*np.array(pastel(lin(INK), 0.8)) * 0.95, 1)
+    nt.links.new(lit, mixc.inputs["Factor"]); nt.links.new(oi.outputs["Color"], mixc.inputs["B"])
+    tint = node("ShaderNodeMix", data_type="RGBA"); tint.inputs["Factor"].default_value = 0.22   # 没亮时也带一点自己话题的颜色
+    nt.links.new(mixc.outputs["Result"], tint.inputs["A"]); nt.links.new(oi.outputs["Color"], tint.inputs["B"])
+    nt.links.new(tint.outputs["Result"], emis.inputs["Color"]); nt.links.new(strength, emis.inputs["Strength"])
+    tr = node("ShaderNodeBsdfTransparent"); mix = node("ShaderNodeMixShader")
+    nt.links.new(dot, mix.inputs[0]); nt.links.new(tr.outputs[0], mix.inputs[1]); nt.links.new(emis.outputs[0], mix.inputs[2])
+    nt.links.new(mix.outputs[0], out.inputs["Surface"])
+    bars = {}
+    for r, tp in enumerate(P["topics_on"]):
+        x = -PW / 2 + slot * (r + 0.5)
+        bpy.ops.mesh.primitive_plane_add(size=1, location=(x, y - 0.02, H_LO + 0.12 + R * cell / 2), rotation=(math.radians(90), 0, 0))
+        ob = bpy.context.object; ob.name = f"VJ_{tp}"; ob.scale = (bw, R * cell, 1); ob.data.materials.append(dm)
+        for c in list(ob.users_collection): c.objects.unlink(ob)
+        coll.objects.link(ob); ob["vj"] = 0.06; bars[tp] = ob
+    return panel, bars
+
+
 def build_score(coll, P, width):
     """地面总谱：台前 16 列 × 话题行的小方砖"""
     tile = matte("Tile", (1, 1, 1), 0.8, use_object_color=True)
@@ -301,6 +375,7 @@ def build_and_render(show_dir, test=0, res=(1280, 720), fps=24, samples=16):
     dancers = build_dancers(coll, P, model)
     spots = build_lights(coll, D, width)
     tiles = build_score(coll, P, width)
+    vj_panel, vj_bars = build_vj(coll, P, width)
     progress(0.12, "rehearsing")
 
     # ---------- 动画
@@ -353,12 +428,30 @@ def build_and_render(show_dir, test=0, res=(1280, 720), fps=24, samples=16):
             sd.energy = 3200; sd.keyframe_insert("energy", frame=fr(t))
             sd.energy = 1500; sd.keyframe_insert("energy", frame=fr(t + 0.5))
         sd.energy = 700; sd.keyframe_insert("energy", frame=total_frames)
-    # 镜头：正面居中，整场慢慢推近一点
+    # VJ 屏：话题敲响 → 这一列点灯亮起往上冲（0.25 秒退回）；底色跟着最近敲响的话题慢慢染色
+    by_tp = {}
+    for t, tp, _ in hits: by_tp.setdefault(tp, []).append(t)
+    def since(tp, t):
+        past = [h for h in by_tp.get(tp, []) if h <= t + 1e-6]
+        return t - past[-1] if past else 99.0
+    base = np.array(pastel(lin(INK), 0.78))                                    # 底色：很淡的墨蓝灰（偏奶白），和剧院的暖色不打架
+    light_of = {tp: np.array(pastel(next(d["light"] for d in D if d["topic"] == tp), 0.15)) for tp in P["topics_on"]}
+    for f in range(1, total_frames + 1):
+        t = (f - 1) / fps; b = min(int(t // BAR), len(P["patterns"]) - 1); pat = P["patterns"][b]
+        best, near = 99.0, None
+        for tp, ob in vj_bars.items():
+            d_ = since(tp, t); e = math.exp(-d_ / 0.25)
+            ob["vj"] = (0.18 + 0.8 * e) if tp in pat else 0.06
+            ob.keyframe_insert('["vj"]', frame=f)
+            ob.color = (*light_of[tp], 1); ob.keyframe_insert("color", frame=f)
+            if d_ < best: best, near = d_, tp
+        col = base if near is None else base + (np.array(pastel(light_of[near], 0.5)) - base) * (0.15 + 0.25 * math.exp(-best / 0.3))
+        vj_panel.color = (*col, 1); vj_panel.keyframe_insert("color", frame=f)
+    # 镜头：正面居中，不再推近（原来整场推近 7%，两边幕布的边每隔几帧挪 1 像素，看着像在闪；用户 12-04 要求彻底不闪）
     cd = bpy.data.cameras.new("Camera"); cd.lens = 40
     cam = bpy.data.objects.new("Camera", cd); coll.objects.link(cam); sc.camera = cam
     dist = (width + 0.6) / 2 * 40 / 18                                 # 画面左右边刚好是两边的幕布（40 mm 镜头，水平视角 48°），台口柱子在画外
-    for f, k in ((1, 1.0), (total_frames, 0.93)):
-        cam.location = (0, -3 - dist * k, 2.5); cam.keyframe_insert("location", frame=f)
+    cam.location = (0, -3 - dist, 2.5)
     tgt = bpy.data.objects.new("CamTarget", None); coll.objects.link(tgt); tgt.location = (0, 0, 1.9)
     c = cam.constraints.new("TRACK_TO"); c.target = tgt; c.track_axis = "TRACK_NEGATIVE_Z"; c.up_axis = "UP_Y"
     t_build = time.time() - t_start
