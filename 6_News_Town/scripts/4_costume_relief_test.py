@@ -111,7 +111,8 @@ def recolor(r, colors, handwriting, file, back_file=None):
         _paint(r["mask"], Lb, colors, handwriting, back_file)
 
 
-def _paint(m, L, colors, handwriting, file):
+def _paint(m, L, colors, handwriting, file, arm=None):
+    """arm：人台手臂（True / False 图，和 m 一样大）。那里涂成奶白 × 明暗、不印笔迹，不跟着新闻配色"""
     shade = np.clip(0.45 + 0.55 * L, 0, 1.08)[..., None]   # 保留褶皱阴影，但不会黑成一片
 
     h, w = m.shape
@@ -129,6 +130,10 @@ def _paint(m, L, colors, handwriting, file):
             dr.line([(cx + x, cy + cell - y) for x, y in pts], fill=255, width=lw, joint="curve")
     ink = (np.asarray(layer, float) / 255)[..., None]
     tex = base * (1 - ink) + hex_rgb(colors[1]) * ink
+    if arm is not None:                                     # 边缘柔化 1–2 像素，不是一刀切的硬边
+        from scipy.ndimage import gaussian_filter
+        a = np.clip(gaussian_filter(arm.astype(float), 1.5) * 1.5, 0, 1)[..., None]
+        tex = tex * (1 - a) + hex_rgb(CREAM) * a
     tex = tex * shade
 
     # 亮度上限：不比展台的奶白亮

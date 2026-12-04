@@ -10,6 +10,7 @@
     px         网格相邻两点相距多少米
     mask       贴图大小的剪影
     L, Lb      正面 / 背面的照片明暗（和 4_costume_relief_test.py 的 shading() 完全一样）
+    arm        贴图大小的人台手臂（上色时涂成奶白、不印笔迹，见 arms()）
 另有 library/index.json：每件的编号、名字、年代、膨胀度，按膨胀度从小到大排（配衣服时按排名取）。
 EXCLUDE 里的衣服不做、不进索引（12-04 逐件看过检查拼图后剔除，衣服库 85 → 79 件）；
 samples/costume_sample.csv 不改，以前的结果照样能重做。
@@ -48,6 +49,9 @@ EXCLUDE = {
     "85393": "侧面照片 + 后撑拖尾：同上",
 }
 
+# 自动认手臂会认错的几件：衣服本身是奶白、和人台一个颜色，认出来的是布不是手臂 → 这几件不分手臂
+NO_ARM = {"82495", "86980", "107893", "81666"}
+
 
 def _load(name, file):
     spec = importlib.util.spec_from_file_location(name, file)
@@ -68,6 +72,57 @@ def garments():
     return rows
 
 
+def _lab(rgb):
+    """RGB（0–1）→ Lab 颜色：Lab 里两个颜色的距离（ΔE）接近人眼觉得的差别"""
+    c = np.where(rgb > 0.04045, ((rgb + 0.055) / 1.055) ** 2.4, rgb / 12.92)
+    xyz = c @ np.array([[0.4124, 0.3576, 0.1805], [0.2126, 0.7152, 0.0722], [0.0193, 0.1192, 0.9505]]).T
+    xyz = xyz / np.array([0.9505, 1.0, 1.089])
+    f = np.where(xyz > 0.008856, np.cbrt(xyz), 7.787 * xyz + 16 / 116)
+    return np.stack([116 * f[..., 1] - 16, 500 * (f[..., 0] - f[..., 1]), 200 * (f[..., 1] - f[..., 2])], -1)
+
+
+def arms(photo, mask, r, cut, met_id=None):
+    """认出照片里人台的手臂（贴图大小的 True / False）。
+    做法：人台露在领口上面的那截脖子是什么颜色，衣服上和它颜色很近（ΔE < 12）、又很光滑（不是印花布）、
+    细长、在身体两侧（不在胸前正中，那里常是同色的胸衣片）、不太大、在上半身的那几块，就是手臂。
+    衣服本身和人台颜色太近（中位 ΔE ≤ 18）的分不出来，就不分；NO_ARM 里的几件也不分（检查拼图看过会认错）。"""
+    from scipy import ndimage as nd
+    m = r["mask"]
+    arm = np.zeros_like(m)
+    if met_id in NO_ARM:
+        return arm
+    full = nd.binary_fill_holes(mask)
+    rows_all = np.where(full.any(1))[0]
+    neck = full.copy()
+    neck[cut - 2:] = False                              # 肩线（cut）以上、剪影最顶上几行以下 = 人台脖子
+    neck[:rows_all[0] + 3] = False
+    neck = nd.binary_erosion(neck, iterations=2)
+    if neck.sum() <= 30:
+        return arm
+    im = r["img"].astype(float) / 255
+    dE = np.linalg.norm(_lab(im) - np.median(_lab(np.asarray(photo, float) / 255)[neck], 0), axis=-1)
+    if np.median(dE[m]) <= 18:
+        return arm
+    Lm = im @ np.array([0.299, 0.587, 0.114])
+    sd = np.sqrt(np.maximum(nd.uniform_filter(Lm ** 2, 7) - nd.uniform_filter(Lm, 7) ** 2, 0))   # 附近明暗起伏
+    cand = nd.binary_opening(m & (dE < 12) & (sd < 0.05), np.ones((3, 3)))
+    lab, _ = nd.label(cand)
+    h = m.shape[0]
+    cols = np.where(m.any(0))[0]
+    W = cols.max() - cols.min()
+    tops = np.where(m[np.where(m.any(1))[0][0]:][:8].any(0))[0]
+    ncx = (tops.min() + tops.max()) / 2                  # 领口中心
+    for i, sl in enumerate(nd.find_objects(lab), 1):
+        comp = lab[sl] == i
+        hh, ww = sl[0].stop - sl[0].start, sl[1].stop - sl[1].start
+        ccx = np.nonzero(comp)[1].mean() + sl[1].start
+        if (0.002 * m.sum() < comp.sum() < 0.03 * m.sum() and hh > ww
+                and (sl[0].start + sl[0].stop) / 2 / h < 0.75 and abs(ccx - ncx) > 0.12 * W
+                and dE[sl][comp].mean() < 9):
+            arm[sl] |= comp
+    return nd.binary_closing(arm, np.ones((5, 5))) & m
+
+
 def build_one(g, sam, depth_pipe):
     path = C.M.IMG_DIR / f"met_{g['id']}.jpg"
     photo = Image.open(path).convert("RGB")
@@ -78,19 +133,21 @@ def build_one(g, sam, depth_pipe):
         depth = np.array(Image.fromarray(depth.astype(np.float32)).resize(photo.size, Image.BILINEAR))
     r = R.relief(np.asarray(photo), mask, depth, cut[0])
     L, Lb = R.shading(r)
+    arm = arms(photo, mask, r, cut[0], g["id"])
     S = R.STEP
     np.savez_compressed(LIB / f"{g['id']}.npz",
                         z=r["z"][::S, ::S].astype(np.float32), zb=r["zb"][::S, ::S].astype(np.float32),
                         mask_grid=r["mask"][::S, ::S], px=r["px"] * S,
-                        mask=r["mask"], L=L.astype(np.float32), Lb=Lb.astype(np.float32))
-    return r["z"][::S, ::S].shape
+                        mask=r["mask"], L=L.astype(np.float32), Lb=Lb.astype(np.float32), arm=arm)
+    return r["z"][::S, ::S].shape, arm.sum() / r["mask"].sum()
 
 
 def paint(met_id, colors, handwriting, front_file, back_file, grid_file):
     """进店时用：读缓存 → 按新闻上色 + 笔迹印花，写出正 / 背面贴图和给 Blender 的高度网格（和 4 号脚本的格式一样）"""
     d = np.load(LIB / f"{met_id}.npz")
-    R._paint(d["mask"], d["L"], colors, handwriting, front_file)
-    R._paint(d["mask"], d["Lb"], colors, handwriting, back_file)
+    arm = d["arm"] if "arm" in d else None             # 12-04 以前的缓存没有手臂
+    R._paint(d["mask"], d["L"], colors, handwriting, front_file, arm)
+    R._paint(d["mask"], d["Lb"], colors, handwriting, back_file, arm)
     np.savez_compressed(grid_file, z=d["z"], zb=d["zb"], mask=d["mask_grid"], px=d["px"])
 
 
@@ -112,8 +169,8 @@ def main():
         for k, g in enumerate(todo):
             t = time.time()
             try:
-                shape = build_one(g, sam, depth_pipe)
-                print(f"  {k + 1}/{len(todo)}  {g['id']}  膨胀度 {float(g['bulge']):.2f}  网格 {shape}  {time.time() - t:.1f} 秒  {g['name']}")
+                shape, a = build_one(g, sam, depth_pipe)
+                print(f"  {k + 1}/{len(todo)}  {g['id']}  膨胀度 {float(g['bulge']):.2f}  网格 {shape}  手臂 {a:.1%}  {time.time() - t:.1f} 秒  {g['name']}")
             except Exception as e:                         # 个别照片抠图异常：记下来，不让整批停下
                 print(f"  {k + 1}/{len(todo)}  {g['id']}  失败：{e}")
     # 索引：只列已经做好的衣服，按膨胀度排
