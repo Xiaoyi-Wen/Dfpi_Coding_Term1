@@ -207,6 +207,44 @@ def load_card(news_id):
     return json.load(open(f)) if f.exists() else None
 
 
+# ---------- 数字汇总表（可以上传）----------
+INDEX_CSV = HERE / "data" / "cards_index.csv"
+TODAY_INDEX = HERE / "raw" / "today" / "index.json"
+INDEX_COLUMNS = ["id", "date", "title", "stack", "words", "entity_share", "hedge_density",
+                 "rank_entity_share", "rank_hedge_density", "rank_words", "n_sentences",
+                 "topic_main", "topic_second", "topic_p"]
+
+
+def write_index(path=INDEX_CSV, ids=None):
+    """把已做好的卡片汇总成一张表，每篇一行，只放标题和数字（没有句子原文，所以可以上传）。
+    stack：这篇在今日报纸的哪一摞（today / earlier），不在今日报纸里的留空。
+    ids 不给就收 raw/cards/ 里全部卡片；按日期从新到旧排。"""
+    import csv
+    stack = {}
+    if TODAY_INDEX.exists():
+        for name, members in json.load(open(TODAY_INDEX))["stacks"].items():
+            stack.update({i: name for i in members})
+    ids = [str(i) for i in ids] if ids is not None else [f.stem for f in CARDS.glob("*.json")]
+    rows = []
+    for i in ids:
+        c = load_card(i)
+        if c is None:
+            continue
+        t = c.get("topic") or {}
+        rows.append(dict(id=c["id"], date=c["date"], title=c["title"], stack=stack.get(c["id"], ""),
+                         words=c["words"], entity_share=c["entity_share"], hedge_density=c["hedge_density"],
+                         rank_entity_share=c["ranks"]["entity_share"], rank_hedge_density=c["ranks"]["hedge_density"],
+                         rank_words=c["ranks"]["words"], n_sentences=len(c["sentences"]),
+                         topic_main=t.get("main", ""), topic_second=t.get("second", ""), topic_p=t.get("p", "")))
+    rows.sort(key=lambda r: (r["date"], r["id"]), reverse=True)
+    path = Path(path); path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_suffix(".tmp")
+    with open(tmp, "w", newline="", encoding="utf-8") as f:
+        w = csv.DictWriter(f, fieldnames=INDEX_COLUMNS); w.writeheader(); w.writerows(rows)
+    tmp.replace(path)                                    # 写完再换上，别人不会读到写了一半的表
+    return len(rows)
+
+
 # ---------- 自检 ----------
 def _self_check():
     ref = build_reference()
