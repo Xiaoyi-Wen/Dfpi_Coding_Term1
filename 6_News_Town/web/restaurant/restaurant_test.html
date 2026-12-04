@@ -17,10 +17,10 @@
            color: var(--ink); border: 1.5px solid var(--ink); }
 </style>
 <!-- three.js 用项目 5 那份 r170（从仓库根目录起网页服务：python3 -m http.server）。
-     GLTFLoader 暂时从 jsdelivr 取 r170 的 examples/jsm；等「小镇街道」把它放进 web/lib/ 后改成本地路径。 -->
+     GLTFLoader 用 web/lib/addons/ 里 r170 的官方文件（小镇街道放的）。 -->
 <script type="importmap">{"imports": {
   "three": "../../../5_News_Dance/web/three.module.min.js",
-  "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"
+  "three/addons/": "../lib/addons/"
 }}</script>
 </head>
 <body>

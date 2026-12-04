@@ -274,10 +274,10 @@ export function makeRestaurant({ api = "/api/restaurant", getBag = null, fetchJS
       }
     },
     status() { return { state, phase, key, info, matches: matches.length, placed, lidOpen, book: book.status() }; },
-    help() {
-      if (phase === "case") return menuReady ? "E · order   Esc · leave" : "Picking your ingredients…   Esc · leave";
-      if (phase === "served") return "E · read the menu again   Esc · leave";
-      return "← → · turn the page   Esc · leave" + (placed ? `   E · ${lidOpen ? "back to your plate" : "close the menu"}` : "");
+    help() {                                                     // 几条提示用 " | " 分开（网页会把连续空格并成一个）
+      if (phase === "case") return menuReady ? "E: order | Esc: leave" : "Picking your ingredients… | Esc: leave";
+      if (phase === "served") return "E: read the menu again | Esc: leave";
+      return "← →: turn the page" + (placed ? ` | E: ${lidOpen ? "back to your plate" : "close the menu"}` : "") + " | Esc: leave";
     },
     bind,
   };
