@@ -142,12 +142,15 @@ def build_one(g, sam, depth_pipe):
     return r["z"][::S, ::S].shape, arm.sum() / r["mask"].sum()
 
 
-def paint(met_id, colors, handwriting, front_file, back_file, grid_file):
-    """进店时用：读缓存 → 按新闻上色 + 笔迹印花，写出正 / 背面贴图和给 Blender 的高度网格（和 4 号脚本的格式一样）"""
+def paint(met_id, colors, handwriting, front_file, back_file, grid_file, arm_file=None):
+    """进店时用：读缓存 → 按新闻上色 + 笔迹印花，写出正 / 背面贴图和给 Blender 的高度网格（和 4 号脚本的格式一样）。
+    arm_file：手臂在贴图上的位置（黑白 PNG，白 = 手臂）。网页试衣间用它：报童穿上后，衣服里的人台手臂改成布料色"""
     d = np.load(LIB / f"{met_id}.npz")
     arm = d["arm"] if "arm" in d else None             # 12-04 以前的缓存没有手臂
     R._paint(d["mask"], d["L"], colors, handwriting, front_file, arm)
     R._paint(d["mask"], d["Lb"], colors, handwriting, back_file, arm)
+    if arm_file and arm is not None and arm.any():
+        Image.fromarray((arm * 255).astype(np.uint8)).save(arm_file)
     np.savez_compressed(grid_file, z=d["z"], zb=d["zb"], mask=d["mask_grid"], px=d["px"])
 
 

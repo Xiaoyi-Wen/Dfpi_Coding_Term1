@@ -13,6 +13,7 @@
   garments.json   每篇新闻配到哪件衣服 + 给 Blender 的文件路径（start 写，网页不等 Blender 就能列出来）
   story.json      吊牌背面：每篇新闻的日期、字数、原文链接、原文分段、模糊/强化词（start 写；原文有版权，只在本机）
   front_<k>.png、back_<k>.png、grid_<k>.npz   第 k 件衣服的正 / 背面贴图和高度网格（start 写）
+  arm_<k>.png     第 k 件衣服照片里人台手臂的位置（只有认出手臂的才有；网页试衣间读）
   progress.json   Blender 运行中的进度；error.json 出错说明（Blender 脚本写）
   shop.png        橱窗渲染图
   costume.glb     给网页的模型（最后写出，有它就算做好了）
@@ -95,13 +96,15 @@ def start(ids):
         rank = float(c["ranks"]["hedge_density"])
         g = lib[int(round(rank * (len(lib) - 1)))]   # 排名对排名：新闻排第几（0–1），就取膨胀度排同样位置的衣服
         f, b, grid = d / f"front_{k}.png", d / f"back_{k}.png", d / f"grid_{k}.npz"
-        L.paint(g["id"], c["palette"], c["handwriting"], f, b, grid)
+        arm = d / f"arm_{k}.png"
+        L.paint(g["id"], c["palette"], c["handwriting"], f, b, grid, arm)
         items.append(dict(news_id=str(c["id"]), title=c["title"], hedge_density=float(c["hedge_density"]),
                           hedge_rank=rank, colors=c["palette"], garment_id=g["id"], garment_name=g["name"],
                           garment_date=g["date"], bulge=g["bulge"],
                           met_url=f"https://www.metmuseum.org/art/collection/search/{g['id']}",
                           grid=str(grid.relative_to(ROOT)), texture=str(f.relative_to(ROOT)),
-                          texture_back=str(b.relative_to(ROOT))))
+                          texture_back=str(b.relative_to(ROOT)),
+                          arm=str(arm.relative_to(ROOT)) if arm.exists() else None))
     _write(d / "garments.json", items)
     _write(d / "story.json", [story(c) for c in cards(ids)])
     return key

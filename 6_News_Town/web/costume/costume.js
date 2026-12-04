@@ -61,6 +61,7 @@ export function makeCostumeShop({ api = "/api/costume", getBag = null, fetchJSON
   let info = {};
   let key = null, bagKey = "", poll = null;
   let items = [];                // garments.json：每篇新闻配到的衣服
+  let itemsURL = "";             // garments.json 的网址：同一个文件夹里还有 arm_<k>.png（人台手臂的位置）
   let slots = [];                // 每件一个：{ group, tag, garment, dropT }
   let cur = 0, railX = 0;        // 正中是第几件；轨道当前位置（缓动）
   let phase = "rail";            // rail 展台轨道 / tag 看吊牌 / fitting 试衣间
@@ -100,7 +101,8 @@ export function makeCostumeShop({ api = "/api/costume", getBag = null, fetchJSON
     earlyLoading = true;
     try {
       const sj = files.find(f => f.endsWith("story.json"));
-      [items, stories] = await Promise.all([fetchJSON(files.find(f => f.endsWith("garments.json"))),
+      itemsURL = files.find(f => f.endsWith("garments.json"));
+      [items, stories] = await Promise.all([fetchJSON(itemsURL),
                                            sj ? fetchJSON(sj).catch(() => []) : Promise.resolve([])]);
       buildSlots();
       redraw();
@@ -142,6 +144,11 @@ export function makeCostumeShop({ api = "/api/costume", getBag = null, fetchJSON
         for (const mesh of g.children) mesh.geometry.translate(-neck.x, -neck.y, -neck.z);
         g.userData.hem = hem - neck.y;
         slot.setGarment(g, height);
+        // 人台手臂的位置（12-04 以后做的衣服才有）：试衣间里报童穿上后，把衣服里的人台手臂改成布料色
+        if (items[k] && items[k].arm) {
+          new THREE.TextureLoader().loadAsync(itemsURL.replace(/garments\.json$/, `arm_${k}.png`))
+            .then(t => { t.flipY = false; slot.armMap = t; }).catch(() => {});      // 和 glb 里的贴图一样不翻转
+        }
       }
       state = "done"; redraw();
     } catch (e) { fail(e); }
@@ -385,7 +392,7 @@ function makeSlot(it, k, n) {
 
   let garment = null, dropT = -1, alpha = 1;
   return {
-    group, tag,
+    group, tag, item: it, armMap: null,
     get garment() { return garment; },
     setGarment(g, height) {
       garment = g;
@@ -611,9 +618,14 @@ function makeBooth() {
       if (worn) { doll.body.remove(worn); worn = null; }
       if (!slot || !slot.garment) return;
       worn = slot.garment.clone();
+      const fabric = new THREE.Color((slot.item.colors || ["#2E3A59"])[0]);
       worn.traverse(o => {
         if (!o.isMesh) return;
-        o.material = [].concat(o.material).map(m => { const c = m.clone(); c.transparent = false; c.opacity = 1; c.depthWrite = true; return c; });
+        o.material = [].concat(o.material).map(m => {
+          const c = m.clone(); c.transparent = false; c.opacity = 1; c.depthWrite = true;
+          if (slot.armMap) armsToFabric(c, slot.armMap, fabric);
+          return c;
+        });
         if (o.material.length === 1) o.material = o.material[0];
       });
       // 领口对准下巴（FIT.shoulder），下摆线对准鞋面下一点（FIT.hem）：等比缩放，裙子盖住鞋、不留空档
@@ -639,6 +651,23 @@ function makeBooth() {
 }
 
 // 藏起小人身上"画"出来的衣服（外套、裤子、下摆边、领子、铜扣、报童包和带子），只留头、头发、蝴蝶结、鞋
+// 衣服照片里的人台手臂（贴图上是奶白 × 明暗）→ 布料色 × 同样的明暗：报童自己没有手，
+// 穿上后不该露出一双白色的人台手，看起来像衣服的袖子。只改试衣间这一份材质，展台上的人台照旧是奶白手臂
+const CREAM_LUM = (() => { const c = new THREE.Color("#F4EBDD"); return 0.299 * c.r + 0.587 * c.g + 0.114 * c.b; })();
+function armsToFabric(mat, armMap, fabric) {
+  mat.onBeforeCompile = sh => {
+    sh.uniforms.armMap = { value: armMap };
+    sh.uniforms.armFabric = { value: fabric };
+    sh.fragmentShader = sh.fragmentShader
+      .replace("#include <common>", "#include <common>\nuniform sampler2D armMap;\nuniform vec3 armFabric;")
+      .replace("#include <map_fragment>", `#include <map_fragment>
+        float armM = texture2D(armMap, vMapUv).r;
+        float armShade = dot(diffuseColor.rgb, vec3(0.299, 0.587, 0.114)) / ${CREAM_LUM.toFixed(4)};
+        diffuseColor.rgb = mix(diffuseColor.rgb, armFabric * armShade, armM);`);
+  };
+  mat.customProgramCacheKey = () => "armsToFabric";
+}
+
 function undress(p) {
   for (const o of p.body.children) {
     const t = o.geometry && o.geometry.type;
