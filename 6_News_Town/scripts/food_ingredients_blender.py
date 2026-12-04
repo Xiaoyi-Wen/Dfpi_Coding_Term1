@@ -56,6 +56,7 @@ def render_thumb(sc, ob, path):
     sc.collection.objects.link(cam)
     cam.data.lens = 50
     dist = radius / math.sin(math.atan(18 / 50)) * 1.08
+    cam.data.clip_start = dist / 50                    # 默认 10 cm 会把很小的食物（1 g 的碎块）整个裁掉
     elev = math.radians(35)
     cam.location = center + Vector((0, -dist * math.cos(elev), dist * math.sin(elev)))
     cam.rotation_euler = (Vector(center) - cam.location).to_track_quat("-Z", "Y").to_euler()

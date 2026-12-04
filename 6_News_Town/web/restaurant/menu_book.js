@@ -249,6 +249,17 @@ function drawCover(menu) {
   };
 }
 
+// 一行放得下就用原字号；放不下先把字号缩到最小 22，再放不下就截断加"…"。用到的字号记在 g._fit
+function fitText(g, text, maxW, size, family) {
+  let px = size;
+  g.font = `${px}px ${family}`;
+  while (px > 22 && g.measureText(text).width > maxW) { px -= 1; g.font = `${px}px ${family}`; }
+  g._fit = px;
+  if (g.measureText(text).width <= maxW) return text;
+  while (text.length > 3 && g.measureText(text + "…").width > maxW) text = text.slice(0, -1);
+  return text + "…";
+}
+
 function wrapLines(g, text, maxW) {
   const words = String(text).split(/\s+/).filter(Boolean), lines = [];
   let cur = "";
@@ -293,9 +304,12 @@ function paginate(menu, pics) {
         g.textAlign = "left"; g.fillStyle = C.mustard; g.font = `22px ${S.FONT.display}`;
         g.fillText(ROMAN[i] || String(i + 1), tx, y - 30);
         g.fillStyle = C.ink; g.font = `30px ${S.FONT.display}`;
-        const name = foodName(m.food); g.fillText(name, tx, y);
-        const wt = `${fmtG(m.weight_g)} g`; g.textAlign = "right"; g.fillText(wt, PX.w - M - 6, y);
-        const a = tx + g.measureText(name).width + 12, b = PX.w - M - 6 - g.measureText(wt).width - 12;
+        const wt = `${fmtG(m.weight_g)} g`, wtW = g.measureText(wt).width;
+        const name = fitText(g, foodName(m.food), PX.w - M - 6 - wtW - 24 - tx, 30, S.FONT.display);   // 长菜名缩小字号，不压到重量
+        g.fillText(name, tx, y);
+        g.font = `30px ${S.FONT.display}`; g.textAlign = "right"; g.fillText(wt, PX.w - M - 6, y);
+        g.font = `${g._fit || 30}px ${S.FONT.display}`;
+        const a = tx + g.measureText(name).width + 12, b = PX.w - M - 6 - wtW - 12;
         g.fillStyle = C.mustard; for (let x = a; x < b; x += 12) g.fillRect(x, y - 6, 3, 3);
         g.textAlign = "left"; g.fillStyle = C.ink; g.font = `italic 20px ${S.FONT.text}`;
         const t = wrapLines(g, m.title, PX.w - M - 6 - tx)[0] || "";
@@ -307,23 +321,30 @@ function paginate(menu, pics) {
   // 每道菜一章
   const BODY = 24, LH = 35, TW = PX.w - 2 * M - 20, X = M + 10, BOTTOM = PX.h - 90;
   menu.forEach((m, i) => {
-    meas.font = `40px ${S.FONT.display}`;
+    // 章首排版：先量好菜名占几行，重量、分割线、标题、日期依次往下排，谁都不压谁
+    const NAME = 50, NAME_LH = 56, NAME_W = TW - 230;               // 菜名右边留出食材小图的位置
+    meas.font = `${NAME}px ${S.FONT.display}`;
+    const nameLines = wrapLines(meas, foodName(m.food), NAME_W);
+    meas.font = `34px ${S.FONT.display}`;
     const titleLines = wrapLines(meas, m.title, TW);
     meas.font = `${BODY}px ${S.FONT.text}`;
     const paras = (m.paragraphs || []).map(p => wrapLines(meas, p, TW));
+    const nameY = 170, lastName = nameY + (nameLines.length - 1) * NAME_LH;
+    const weightY = lastName + 46;                                   // 重量在菜名最后一行下面
+    const ruleY = Math.max(weightY + 22, 56 + 200 + 12);              // 分割线：低于重量，也低于小图
+    const T0 = ruleY + 48;                                           // 标题第一行
     // 先算好每页放哪些行
     let ops = [], y = 0;
-    const T0 = 318;                                                  // 标题第一行的高度（上面是菜名和食材小图）
     const head = (g) => {
       pic(g, i, PX.w - X - 200, 56, 200);                           // 右上角：这道菜的食材小图
       g.textAlign = "left";
       g.fillStyle = C.mustard; g.font = `20px ${S.FONT.text}`;
       g.fillText(spaced(`course ${ROMAN[i] || i + 1}`), X, 110);
-      g.fillStyle = C.ink; g.font = `50px ${S.FONT.display}`;
-      for (const [k, l] of wrapLines(g, foodName(m.food), TW - 220).slice(0, 2).entries()) g.fillText(l, X, 170 + k * 54);
+      g.fillStyle = C.ink; g.font = `${NAME}px ${S.FONT.display}`;
+      nameLines.forEach((l, k) => g.fillText(l, X, nameY + k * NAME_LH));
       g.fillStyle = C.mustard; g.font = `italic 30px ${S.FONT.display}`;
-      g.fillText(`${fmtG(m.weight_g)} g`, X, wrapLines(g, foodName(m.food), TW - 220).length > 1 ? 262 : 214);
-      g.fillRect(X, 272, TW, 2);
+      g.fillText(`${fmtG(m.weight_g)} g`, X, weightY);
+      g.fillRect(X, ruleY, TW, 2);
       g.fillStyle = C.ink; g.font = `34px ${S.FONT.display}`;
       titleLines.forEach((l, k) => g.fillText(l, X, T0 + k * 42));
       g.fillStyle = C.faint; g.font = `italic 20px ${S.FONT.text}`;
