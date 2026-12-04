@@ -28,6 +28,7 @@ import { Resume } from "./resume.js";
 // 剧院外壳（street/buildings.js makeTheatre：宽 15、高 11、门廊进深 2.4、墙身进深 9）放在 (0, 0, -31) 时，
 // 里面是 x ∈ [-7.5, 7.5]、z ∈ [-42.4, -33.4]
 const ROOM = { x: 7.3, zFront: -33.6, zBack: -42.2, h: 9.5 };
+const CURTAIN_SECONDS = 2.2;                                        // 散场时幕布拉上用多久
 const SCREEN = { w: 8.8, bottom: 1.0, z: -41.9 };              // 台口里的屏幕（16:9）：Blender 拍的舞台在这里播放
 SCREEN.h = SCREEN.w * 9 / 16;
 const ROWS = [-39.5, -38.6, -37.7];                            // 观众席三排（离舞台从近到远），越往后越高
@@ -43,7 +44,7 @@ export class Theatre {
     Object.assign(this, { scene, player, origin, api, staticKey });
     this.group = new THREE.Group(); this.group.name = "theatre-inside";
     scene.add(this.group);
-    this.state = "idle";           // idle / waiting / lineup / ready / playing / ended / error
+    this.state = "idle";           // idle / waiting / lineup / ready / playing / closing（散场拉幕） / ended / error
     this.key = null; this.files = []; this.show = null; this.layout = null;
     this.audience = []; this.labels = [];
     this.t = 0; this._poll = 0;
@@ -133,16 +134,28 @@ export class Theatre {
   // ---------------------------------------------------------------- 屏幕上的画：幕布 + 进度
   _drawCurtain(title, line) {
     const c = this.screenCanvas, g = c.getContext("2d"), W = c.width, H = c.height;
-    g.fillStyle = S.css(S.SHOP.theatre); g.fillRect(0, 0, W, H);
-    for (let x = 0; x < W; x += 40) {                              // 幕布褶子：明暗竖条
-      const gr = g.createLinearGradient(x, 0, x + 40, 0);
-      gr.addColorStop(0, "rgba(0,0,0,0.16)"); gr.addColorStop(0.5, "rgba(255,255,255,0.07)"); gr.addColorStop(1, "rgba(0,0,0,0.16)");
-      g.fillStyle = gr; g.fillRect(x, 0, 40, H);
-    }
+    this._curtainHalves(g, W, H, 1);
     g.fillStyle = S.css(S.PALETTE.cream); g.textAlign = "center"; g.textBaseline = "middle";
     g.font = `92px ${S.FONT.display}`; g.fillText(title, W / 2, H * 0.42);
     g.font = `38px ${S.FONT.display}`; g.fillText(line, W / 2, H * 0.58);
     this.screenTex.needsUpdate = true;
+  }
+
+  // 左右两片幕布，各从两边往中间拉，k = 合上的比例（0 = 全开，1 = 在正中合上）；褶子跟着幕布一起移动
+  _curtainHalves(g, W, H, k) {
+    const half = W / 2 * k;
+    for (const side of [0, 1]) {
+      g.save();
+      g.beginPath(); side ? g.rect(W - half, 0, half, H) : g.rect(0, 0, half, H); g.clip();
+      g.fillStyle = S.css(S.SHOP.theatre); g.fillRect(0, 0, W, H);
+      const x0 = side ? W - half : half - W / 2;                     // 每片幕布的褶子贴着它自己的边走
+      for (let x = x0; x < x0 + W / 2 + 40; x += 40) {             // 幕布褶子：明暗竖条
+        const gr = g.createLinearGradient(x, 0, x + 40, 0);
+        gr.addColorStop(0, "rgba(0,0,0,0.16)"); gr.addColorStop(0.5, "rgba(255,255,255,0.07)"); gr.addColorStop(1, "rgba(0,0,0,0.16)");
+        g.fillStyle = gr; g.fillRect(x, 0, 40, H);
+      }
+      g.restore();
+    }
   }
 
   // ---------------------------------------------------------------- 镜头
@@ -319,11 +332,22 @@ export class Theatre {
     this.state = "playing"; this._ui();
   }
 
+  // 视频播完（舞者已经走完自己的动线、谢完幕）：幕布从两边拉上，盖住最后一帧；合上后才出 "Watch again"（用户 12-04 要求，原来视频停住就结束，太突然）
   _ended() {
-    this.state = "ended";
+    this.state = "closing"; this._close = 0;
     for (const a of this.audience) a.walking = false;
     if (this.player) this.player.walking = false;
+    this.screen.material.map = this.screenTex; this.screen.material.needsUpdate = true;
     this._ui();
+  }
+  _closingFrame(dt) {
+    this._close = Math.min(1, this._close + dt / CURTAIN_SECONDS);
+    const c = this.screenCanvas, g = c.getContext("2d"), W = c.width, H = c.height;
+    if (this.video) g.drawImage(this.video, 0, 0, W, H);             // 最后一帧还在后面
+    const k = this._close, e = k < 0.5 ? 2 * k * k : 1 - (-2 * k + 2) ** 2 / 2;   // 慢慢起步、慢慢合上
+    this._curtainHalves(g, W, H, e);
+    this.screenTex.needsUpdate = true;
+    if (this._close >= 1) { this.state = "ended"; this._ui(); }
   }
 
   stop(silent = false) {
@@ -358,13 +382,13 @@ export class Theatre {
     }
     if (remove || this.state === "idle") { this.ui.style.display = "none"; return; }
     this.ui.style.display = "block";
-    const top = ["playing", "ended"].includes(this.state);               // 开演后按钮挪到上方，别挡住第一排正中的小人
+    const top = ["playing", "closing", "ended"].includes(this.state);               // 开演后按钮挪到上方，别挡住第一排正中的小人
     this.ui.style.top = top ? "18px" : ""; this.ui.style.bottom = top ? "" : "28px";
     const can = ["ready", "ended"].includes(this.state) || (this.state === "lineup" && !this.wantPlay);   // 亮相时就能按开演
     this.btn.disabled = !can; this.btn.style.opacity = can ? 1 : 0.5;
     this.btn.textContent = { waiting: "Preparing the stage…", lineup: this.wantPlay ? "Filming the show…" : "Start the show ▶",
       ready: this.wantPlay ? "Watch now ▶" : "Start the show ▶",
-      playing: "♪ Now dancing", ended: "Watch again ▶", error: "The show is cancelled" }[this.state];
+      playing: "♪ Now dancing", closing: "Curtain falls…", ended: "Watch again ▶", error: "The show is cancelled" }[this.state];
     this.hint.textContent = this.state === "error" ? "Is Blender open? · Esc to leave"
       : can ? "Enter / click to start · W A S D or Esc to leave" : "W A S D or Esc to leave";
   }
@@ -385,6 +409,7 @@ export class Theatre {
       for (const a of this.audience) a.phase = ph + a.phase0;
       if (this.player) this.player.phase = ph;
     }
+    if (this.state === "closing") this._closingFrame(dt);
     for (const a of this.audience) a.update(dt);
     // 小人的 update 由第三人称（街道）每帧调用；测试页也一样
   }

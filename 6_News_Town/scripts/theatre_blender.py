@@ -177,10 +177,11 @@ def build_stage(coll, width, n_topics):
     # 台口拱框：两根酒红方柱 + 顶梁，奶白线脚
     for sx in (-1, 1):
         box(f"Pillar{sx}", (1.4, 0.8, H + 1.5), (sx * (half + 0.7), -3.0, (H + 1.5) / 2), wine, coll)
-        box(f"PillarTrim{sx}", (0.12, 0.84, H), (sx * (half + 0.06), -3.0, H / 2), cream, coll)
+        # 线脚往台口里多伸 1 厘米：原来它和酒红方柱的内侧面在同一个平面上，渲染时两种颜色逐帧抢着显示（画面两边一直闪；用户 12-04 发现）
+        box(f"PillarTrim{sx}", (0.14, 0.84, H), (sx * (half + 0.05), -3.0, H / 2), cream, coll)
         box(f"PillarBase{sx}", (1.6, 0.95, 0.35), (sx * (half + 0.7), -3.0, 0.175), cream, coll)
     box("Header", (width + 2.8, 0.8, 1.5), (0, -3.0, H + 0.75), wine, coll)
-    box("HeaderTrim", (width, 0.84, 0.12), (0, -3.0, H + 0.06), cream, coll)
+    box("HeaderTrim", (width, 0.84, 0.14), (0, -3.0, H + 0.05), cream, coll)      # 同上：下沿比顶梁低 1 厘米，不再和顶梁底面重合
     # 侧幕：一排竖着的半圆柱 = 一褶一褶的酒红丝绒，收在两边
     for sx in (-1, 1):
         for k in range(5):                                            # 收在两边，只占台口边上约 0.8 米
