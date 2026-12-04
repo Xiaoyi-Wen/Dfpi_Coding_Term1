@@ -44,9 +44,11 @@ DANCE_BARS = 9           # 合跳 9 小节
 BOW_BARS = 1             # 谢幕 1 小节：回到亮相姿势
 FRAMES = 45              # 每小节动作 45 帧（30 帧/秒）
 SPACING = 1.6            # 亮相时一排舞者的间距（米）
-PATH_W, PATH_D = 3.2, 2.4  # 每条笔迹等比缩放到不超过 3.2 m 宽 × 2.4 m 深
+PATH_W, PATH_D = 6.0, 2.8  # 每条笔迹等比缩放到不超过 6 m 宽 × 2.8 m 深（项目 5 是 11 × 5.5 m；原来 3.2 × 2.4 m 太小，正面看像在原地跳）
+SIZES = (1.0, 0.8, 0.6)  # 每个方向还可以缩到 80% / 60%
+X_BONUS = 0.5            # 挑动线方向时，横向每多走 1 米减 0.5 分（越横着走越看得出动线）
 DEPTH = (-1.6, 2.8)      # 台面上能走的前后范围（y：负数 = 往台前，正数 = 往台里；亮相那一排在 y = 0）
-MIN_GAP = 1.0            # 两位舞者近于 1 米就算「撞在一起」
+MIN_GAP = 1.6            # 两位舞者近于 1.6 米就算「撞在一起」（1 米时手臂张开还会在画面里重叠，12-04 改）
 TOPK = 120
 
 sys.path.insert(0, str(HERE))
@@ -209,6 +211,9 @@ def plan(ids):
             "seq": name, "genre": T().GENRES.get(name[1:3], ""), "match_frame": frame, "clip_start": st,
             "angle": int(ai * 360 // T().ANGLES), "score": score, "pose_index": pose_index,
             "floor": round(floor, 4), "x": round((i - (n - 1) / 2) * SPACING, 3),
+            # 舞者简历用（等 Blender 渲染时网页显示）：新闻原文逐句、原文链接、两个数值。show.json 在 raw/ 里，不上传
+            "text": list(c["sentences"]), "link": c.get("link", ""),
+            "entity_share": c.get("entity_share"), "hedge_density": c.get("hedge_density"),
             "motion": np.round(mot, 4).tolist()})
     width = stage_width(n)
     walk_paths(dancers, width)
@@ -243,7 +248,8 @@ def along(path, u):
 
 def walk_paths(dancers, width):
     """动线：每人从亮相的位置 (x, 0) 出发，沿自己的笔迹走。笔迹可以转 0/90/180/270° 或左右镜像（形状不变），
-    按从左到右的顺序，给每人挑「和已经排好的人挨得最少 + 不走出台面」的一种。写进 d["path"]（台面坐标 [x, y]）"""
+    笔迹可以缩到 80% / 60%；按从左到右的顺序，给每人挑「和已经排好的人挨得最少 + 不走出台面 + 横向走得多」的一种。写进 d["path"]（台面坐标 [x, y]）
+    d["x_travel"] = 横向一共走了多少米"""
     xmax = width / 2 - 0.9
     ts = np.linspace(0, 1, 160); u = ease(ts)
     placed = []
@@ -254,17 +260,21 @@ def walk_paths(dancers, width):
             c, s_ = [(1, 0), (0, 1), (-1, 0), (0, -1)][rot]
             for mir in (1, -1):
                 q = np.stack([g[:, 0] * mir, g[:, 1]], 1) @ np.array([[c, s_], [-s_, c]])
-                ext = np.ptp(q, 0); k = min(PATH_W / max(ext[0], 1e-6), PATH_D / max(ext[1], 1e-6))
-                path = q * k + np.array([d["x"], 0.0])
-                xy = along(path, u)
-                out = np.clip(np.abs(xy[:, 0]) - xmax, 0, None).sum() + np.clip(DEPTH[0] - xy[:, 1], 0, None).sum() \
-                    + np.clip(xy[:, 1] - DEPTH[1], 0, None).sum()
-                near = sum(np.clip(MIN_GAP - np.linalg.norm(xy - o, axis=1), 0, None).sum() for o in placed)
-                score = near + 3 * out
-                if best is None or score < best[0]:
-                    best = (score, path, xy, f"rotated {rot * 90}°" + (", mirrored" if mir < 0 else ""))
+                ext = np.ptp(q, 0); k0 = min(PATH_W / max(ext[0], 1e-6), PATH_D / max(ext[1], 1e-6))
+                for sz in SIZES:                                       # 大的走出台面或挨着别人时，可以缩小一点
+                    path = q * k0 * sz + np.array([d["x"], 0.0])
+                    xy = along(path, u)
+                    out = np.clip(np.abs(xy[:, 0]) - xmax, 0, None).sum() + np.clip(DEPTH[0] - xy[:, 1], 0, None).sum() \
+                        + np.clip(xy[:, 1] - DEPTH[1], 0, None).sum()
+                    near = sum(np.clip(MIN_GAP - np.linalg.norm(xy - o, axis=1), 0, None).sum() for o in placed)
+                    xt = float(np.abs(np.diff(xy[:, 0])).sum())
+                    score = 3 * near + 3 * out - X_BONUS * xt
+                    if best is None or score < best[0]:
+                        best = (score, path, xy, f"rotated {rot * 90}°" + (", mirrored" if mir < 0 else "")
+                                + (f", {round(sz * 100)}%" if sz < 1 else ""), xt)
         placed.append(best[2])
         d["path"] = np.round(best[1], 3).tolist(); d["walk"] = best[3]; d["path_score"] = round(float(best[0]), 3)
+        d["x_travel"] = round(best[4], 2)
 
 
 def audio(P, path):

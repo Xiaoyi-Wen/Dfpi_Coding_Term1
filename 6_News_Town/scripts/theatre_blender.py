@@ -107,9 +107,20 @@ def cyl(name, r, h, loc, mat, coll, verts=24):
     return ob
 
 
+_CTX = None
+
+
 def reset():
-    """清空成空白场景。MCP 插件不允许 read_factory_settings，用 read_homefile（后端 12-03 实测可用，跑完 Blender 仍连得上）"""
+    """清空成空白场景（写法照后端交接文档 12-04）。MCP 插件不允许 read_factory_settings，用 read_homefile；
+    经 MCP 在开着的 Blender 里跑时，read_homefile 之后当前窗口会变成空，要窗口的操作会报 context is incorrect，
+    所以清完把窗口接回来（-b 后台没有窗口，跳过）。"""
+    global _CTX
     bpy.ops.wm.read_homefile(use_empty=True, use_factory_startup=True)
+    wm = bpy.context.window_manager
+    if bpy.context.window is None and wm.windows:
+        w = wm.windows[0]
+        _CTX = bpy.context.temp_override(window=w, screen=w.screen)
+        _CTX.__enter__()
     return bpy.context.scene
 
 
@@ -320,15 +331,17 @@ def build_and_render(show_dir, test=0, res=(1280, 720), fps=24, samples=16):
     for ob in dancers:
         for fc in ob.animation_data.action.fcurves if ob.animation_data and ob.animation_data.action and hasattr(ob.animation_data.action, "fcurves") else []:
             for kp in fc.keyframe_points: kp.interpolation = "CONSTANT"
-    # 方砖：敲响时变成这个话题的颜色，0.45 秒退回奶白
+    # 方砖：这个话题每敲一下，它那一整排砖一起变成话题颜色，0.45 秒退回奶白
+    # （原来只亮敲到的那一格：每个话题只有 1 篇时一小节只敲第 1 格，只有最左一列在闪，用户 12-04 要求改成整排一起闪）
     cream = (*lin(CREAM), 1)
     for (tp, s), ob in tiles.items():
         ob.keyframe_insert("color", frame=1)
-    for t, tp, s in hits:
-        ob = tiles[(tp, s)]
-        ob.color = cream; ob.keyframe_insert("color", frame=max(1, fr(t) - 1))
-        ob.color = (*color_of[tp], 1); ob.keyframe_insert("color", frame=fr(t))
-        ob.color = cream; ob.keyframe_insert("color", frame=fr(t + 0.45))
+    for t, tp, _ in hits:
+        for s in range(STEPS):
+            ob = tiles[(tp, s)]
+            ob.color = cream; ob.keyframe_insert("color", frame=max(1, fr(t) - 1))
+            ob.color = (*color_of[tp], 1); ob.keyframe_insert("color", frame=fr(t))
+            ob.color = cream; ob.keyframe_insert("color", frame=fr(t + 0.45))
     # 追光：开场慢慢亮起；自己话题敲响时更亮，再退回；谢幕那一小节慢慢变暗一半
     for sd, d in zip(spots, D):
         sd.energy = 0; sd.keyframe_insert("energy", frame=1)

@@ -2,6 +2,7 @@
 //
 // 进剧院（按 E）：袋子里的 2–8 篇新闻交给后端 → 每篇一个舞者。
 //   1. 幕布后面准备（Blender 排队 / 渲染，屏幕上显示进度）
+//      等的时候右边摊开每位舞者的简历（resume.js：亮相照片、新闻原文、数值），可以翻页
 //   2. 一排亮相：舞者静止排成一排（姿势 = 和这篇新闻笔迹最像的那一帧），每人头上一张标签（话题 · 音高、舞种、日期、标题、笔迹）
 //   3. 点「Start the show」（或按 Enter）：Blender 渲染好的整场视频在台口里播放（约 15 秒，带声音）；
 //      报童小人走进观众席，和 NPC 观众一起跟着节拍蹦蹦跳跳；镜头退到观众席后面
@@ -21,6 +22,7 @@
 import * as THREE from "three";
 import * as S from "../lib/town_style.js";
 import { Player } from "../street/player.js";
+import { Resume } from "./resume.js";
 
 // 剧院外壳（street/buildings.js makeTheatre：宽 15、高 11、门廊进深 2.4、墙身进深 9）放在 (0, 0, -31) 时，
 // 里面是 x ∈ [-7.5, 7.5]、z ∈ [-42.4, -33.4]
@@ -43,8 +45,9 @@ export class Theatre {
     this.state = "idle";           // idle / waiting / lineup / ready / playing / ended / error
     this.key = null; this.files = []; this.show = null; this.layout = null;
     this.audience = []; this.labels = [];
-    this.t = 0; this.hops = []; this._poll = 0;
+    this.t = 0; this._poll = 0;
     this.video = null;
+    this.resume = new Resume();      // 等 Blender 时右边摊开的舞者简历（resume.js）
     this._buildRoom();
     this._buildAudience();
     this._shot = { position: new THREE.Vector3(), lookAt: new THREE.Vector3() };
@@ -119,7 +122,7 @@ export class Theatre {
       p.setBag(2 + (k * 7) % 7);
       p.group.position.set(x + ((k * 37) % 7 - 3) * 0.04, RAKE * r, z);
       p.group.rotation.y = Math.PI + ((k * 13) % 5 - 2) * 0.05;   // 面向舞台（-z），略有不齐
-      p.phase0 = (k * 1.7) % (Math.PI * 2);
+      p.phase0 = ((k * 7) % 5 - 2) * 0.12;                       // 和拍子只差一点点（±0.24），不会整齐得像机器人
       this.group.add(p.group); this.audience.push(p); k++;
     }));
   }
@@ -187,24 +190,30 @@ export class Theatre {
     }
     const has = (n) => this.staticKey || this.files.some(u => u.endsWith("/" + n));
     if (!this.show && has("show.json")) this.show = await (await fetch(this._url("show.json"))).json();
+    if (this.show && ["waiting", "lineup"].includes(this.state) && !this.resume.isOpen) this.resume.open(this.show.dancers);
     if (this.state === "waiting" && has("lineup.png") && has("layout.json")) await this._lineup();
-    if (has("show.mp4") && (this.state === "lineup" || this.state === "waiting")) { this.state = "ready"; this._ui(); }
+    if (has("show.mp4") && (this.state === "lineup" || this.state === "waiting")) {
+      this.state = "ready"; this._ui(); this.resume.setStatus("The show is ready · press Enter");
+    }
   }
 
   _status(j) {
     this.files = j.files || this.files;
     if (j.state === "error") return this._fail(new Error(j.error || "Blender error"));
-    if (this.state !== "waiting") return;
+    if (!["waiting", "lineup"].includes(this.state)) return;
     const n = this.show ? this.show.dancers.length : "";
     const line = j.state === "queued" ? `Waiting in the wings · ${j.position || 1} show(s) ahead`
       : j.state === "running" ? `Rehearsing · ${Math.round((j.progress || 0) * 100)}%`
       : `${n} dancers are warming up…`;
-    this._drawCurtain("News Ball", line);
+    // 简历底栏：Blender 正在做什么（排队 / 搭台 / 拍第几帧）
+    this.resume.setStatus(j.state === "running" ? `Blender · ${j.step || "working"} · ${Math.round((j.progress || 0) * 100)}%`
+      : j.state === "queued" ? `Blender · queue #${j.position || 1}` : "");
+    if (this.state === "waiting") this._drawCurtain("News Ball", line);
   }
 
   _fail(e) {
     console.warn("[theatre]", e);
-    this.state = "error";
+    this.state = "error"; this.resume.close();
     this._drawCurtain("News Ball", String(e.message || e).slice(0, 70));
     this._ui();
   }
@@ -212,7 +221,8 @@ export class Theatre {
   async _lineup() {
     this.layout = await (await fetch(this._url("layout.json"))).json();
     await new Promise((ok, bad) => new THREE.TextureLoader().load(this._url("lineup.png"), t => {
-      t.colorSpace = THREE.SRGBColorSpace; this.lineupTex = t; this.screen.material.map = t; this.screen.material.needsUpdate = true; ok();
+      t.colorSpace = THREE.SRGBColorSpace; this.lineupTex = t; this.screen.material.map = t; this.screen.material.needsUpdate = true;
+      this.resume.setPhoto(t.image, this.layout); ok();
     }, undefined, bad));
     await S.fontsReady();
     this._makeLabels();
@@ -274,11 +284,7 @@ export class Theatre {
     this.video.play().catch(e => this._fail(e));
     this.screen.material.map = this.videoTex; this.screen.material.needsUpdate = true;
     for (const m of this.labels) m.visible = false;
-    // 节拍：show.json 里每个话题每小节敲在哪几格 → 观众跟着蹦
-    const S_ = this.show, bar = S_.bar_seconds;
-    this.hops = [];
-    S_.patterns.forEach((pat, b) => { const steps = new Set(Object.values(pat).flat()); steps.forEach(s => this.hops.push(b * bar + s * bar / S_.steps)); });
-    this.hops.sort((a, b) => a - b); this._hopI = 0;
+    this.resume.close();
     // 报童小人走进观众席第一排正中
     const p = this.player;
     if (p && !this._saved) this._saved = { pos: p.group.position.clone(), rot: p.group.rotation.y, vis: p.group.visible };
@@ -306,7 +312,7 @@ export class Theatre {
       const p = this.player; p.group.position.copy(this._saved.pos); p.group.rotation.y = this._saved.rot; p.walking = false;
       p.group.visible = this._saved.vis; this._saved = null;
     }
-    this._clearLabels();
+    this._clearLabels(); this.resume.close();
     this.screen.material.map = this.screenTex; this.screen.material.needsUpdate = true;
     this._drawCurtain("News Ball", "");
     this.state = "idle"; this.key = null; this.show = null; this.layout = null; this.files = [];
@@ -347,16 +353,16 @@ export class Theatre {
       this._poll -= dt;
       if (this._poll <= 0) { this._poll = 1; this._refresh().catch(e => this._fail(e)); }
     }
+    // 观众：开演后一直连续地左右摇、每拍蹦一下（用小人自带的摇摆动作），相位跟着视频时间走，所以和音乐对拍；
+    // 每人只差一点点相位。原来每敲一下猛跳再落下，一小节只敲一下时像每小节被刷新一次（用户 12-04 要求改成连续的）
     const playing = this.state === "playing" && this.video;
-    const t = playing ? this.video.currentTime : 0;
-    if (playing) while (this._hopI < this.hops.length && this.hops[this._hopI] <= t) { this._hopI++; this._hop = 1; }
-    this._hop = (this._hop || 0) * Math.exp(-dt * 7);
-    const hop = playing ? this._hop * 0.22 : 0;
-    for (const a of this.audience) {
-      a.update(dt);
-      a.group.position.y = (a.group.userData.y0 ??= a.group.position.y) + hop;
+    if (playing && this.show) {
+      const beat = this.show.bar_seconds / 4;                          // 一拍 0.375 秒：每拍蹦一下（|sin| 半个周期），两拍摇一个来回
+      const ph = Math.PI * this.video.currentTime / beat;
+      for (const a of this.audience) a.phase = ph + a.phase0;
+      if (this.player) this.player.phase = ph;
     }
-    if ((playing || this.state === "ended") && this.player) this.player.group.position.y = RAKE * PLAYER_SEAT.row + hop;
+    for (const a of this.audience) a.update(dt);
     // 小人的 update 由第三人称（街道）每帧调用；测试页也一样
   }
 }
