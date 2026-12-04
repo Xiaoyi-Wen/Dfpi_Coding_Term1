@@ -42,7 +42,7 @@ const ROOM = { w: 6.4, d: 5.6, h: 3.6, z0: -0.25 };          // 店内：x ∈ �
 const RAIL = { z: -3.9, step: 1.6, fade: [2.1, 3.0] };       // 展台轨道：人台间距；|x| 超过 fade[0] 开始淡出，到 fade[1] 看不见
 const PLINTH = { w: 1.05, h: 0.3, d: 0.8 };                  // 每件衣服的奶白展台
 const GAP = 0.12, GARMENT_H = 1.35;                          // 下摆离展台面 / 衣服从肩到下摆（和 Blender 一样）
-const FIT = { z: RAIL.z + 0.35, podium: 0.16, shoulder: 1.13, hem: 0.07 };   // 试衣间：小圆台高；小人穿上后衣服的肩高、下摆高
+const FIT = { z: RAIL.z + 0.35, podium: 0.16, shoulder: 1.13, hem: 0.03 };   // 试衣间：小圆台高；小人穿上后领口高（下巴）、下摆线高（盖住鞋）
 const C = { cream: S.css(S.PALETTE.cream), ink: S.css(S.PALETTE.ink), pink: S.css(S.SHOP.boutique), faint: "#8A8FA3" };
 
 export function makeCostumeShop({ api = "/api/costume", getBag = null, fetchJSON = defaultFetch } = {}) {
@@ -137,13 +137,40 @@ export function makeCostumeShop({ api = "/api/costume", getBag = null, fetchJSON
           mesh.castShadow = mesh.receiveShadow = true;
           g.add(mesh);
         }
-        // 挪回自己的原点：左右、前后居中，下摆在 y = 0
-        const box = new THREE.Box3().setFromObject(g), c = box.getCenter(new THREE.Vector3());
-        for (const mesh of g.children) mesh.geometry.translate(-c.x, -box.min.y, -c.z);
-        slot.setGarment(g, box.max.y - box.min.y);
+        // 挪回自己的原点：领口中心在 x = z = 0（对准人台的头），最低点在 y = 0
+        const { neck, hem, height } = measure(g);
+        for (const mesh of g.children) mesh.geometry.translate(-neck.x, -neck.y, -neck.z);
+        g.userData.hem = hem - neck.y;
+        slot.setGarment(g, height);
       }
       state = "done"; redraw();
     } catch (e) { fail(e); }
+  }
+
+  // 量一件衣服（世界坐标的网格）：
+  //   neck   领口中心：最上面 5% 高度里那些顶点的左右 / 前后中点（不用整件的包围盒中心——侧面照片、后撑、拖尾会把它拉偏）；y = 最低点
+  //   hem    下摆线：从下往上，第一层宽度到最宽处 35% 的高度（拖尾、裙角那几个低点不算），
+  //          小人试穿时用它对准鞋面，裙子盖住鞋、不留空档
+  function measure(g) {
+    const box = new THREE.Box3().setFromObject(g), h = box.max.y - box.min.y;
+    const N = 40, lo = new Float32Array(N).fill(Infinity), hi = new Float32Array(N).fill(-Infinity);
+    let nx0 = Infinity, nx1 = -Infinity, nz0 = Infinity, nz1 = -Infinity;
+    const v = new THREE.Vector3();
+    for (const mesh of g.children) {
+      const pos = mesh.geometry.attributes.position;
+      for (let i = 0; i < pos.count; i++) {
+        v.fromBufferAttribute(pos, i);
+        const t = (v.y - box.min.y) / h;
+        const b = Math.min(N - 1, Math.floor(t * N));
+        lo[b] = Math.min(lo[b], v.x); hi[b] = Math.max(hi[b], v.x);
+        if (t > 0.95) { nx0 = Math.min(nx0, v.x); nx1 = Math.max(nx1, v.x); nz0 = Math.min(nz0, v.z); nz1 = Math.max(nz1, v.z); }
+      }
+    }
+    let wmax = 0;
+    for (let b = 0; b < N; b++) wmax = Math.max(wmax, hi[b] - lo[b]);
+    let hb = 0;
+    while (hb < N - 1 && !(hi[hb] - lo[hb] >= 0.35 * wmax)) hb++;
+    return { neck: new THREE.Vector3((nx0 + nx1) / 2, box.min.y, (nz0 + nz1) / 2), hem: box.min.y + (hb + 0.5) / N * h, height: h };
   }
 
   function buildSlots() {
@@ -589,9 +616,11 @@ function makeBooth() {
         o.material = [].concat(o.material).map(m => { const c = m.clone(); c.transparent = false; c.opacity = 1; c.depthWrite = true; return c; });
         if (o.material.length === 1) o.material = o.material[0];
       });
-      const s = (FIT.shoulder - FIT.hem) / slot.height;
+      // 领口对准下巴（FIT.shoulder），下摆线对准鞋面下一点（FIT.hem）：等比缩放，裙子盖住鞋、不留空档
+      const hem = slot.garment.userData.hem || 0;
+      const s = (FIT.shoulder - FIT.hem) / (slot.height - hem);
       worn.scale.setScalar(s);
-      worn.position.set(0, FIT.hem, 0);
+      worn.position.set(0, FIT.hem - hem * s, 0);
       doll.body.add(worn);
       setAlpha(alpha);
     },
