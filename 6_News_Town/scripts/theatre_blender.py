@@ -8,7 +8,8 @@ show.json 由 theatre_backend.py 的 start() 做好；这里只搭舞台、设�
   台口      酒红 #8C3B4A 的拱框 + 奶白线脚，两边酒红幕布（一褶一褶），上沿扇形垂幔
   台面      奶白 #F4EBDD 木地板；后墙淡杏 #F6E7DC
   舞者      SMPL 人体，服装 = 卡片 palette；第 1 帧排成一排亮相（姿势 = 和笔迹最像的那一帧），
-            开跳后沿自己的笔迹动线走（show.json 的 path，由 theatre_backend.py 排好），谢幕时停在终点
+            开跳后沿自己的笔迹动线走（show.json 的 path，由 theatre_backend.py 排好）：大家步速差不多（每秒约 0.7 米），
+            走到尽头沿原路折返、来回走，谢幕时停在最后走到的位置
   地面总谱  台前 16 列 × 台上话题行的小方砖：话题敲响时亮成这篇新闻的颜色，再慢慢退回奶白
   追光      每位舞者一盏柔和的聚光，颜色取自自己的服装；自己话题敲响时变亮
   背景 VJ   后墙前一块奶白边框的屏：每个话题一列圆点灯，敲响时亮起往上冲；底色跟着最近敲响的话题染色（沿用项目 5 的 LED 墙，改成粉彩）
@@ -395,13 +396,27 @@ def build_and_render(show_dir, test=0, res=(1280, 720), fps=24, samples=16):
         s_ = (L - cum[k - 1]) / max(cum[k] - cum[k - 1], 1e-6); q = p[k - 1] + (p[k] - p[k - 1]) * min(max(s_, 0), 1)
         return float(q[0]), float(q[1])
     dance_end = P["dance_bars"] * BAR
+    # 动线：大家按差不多的步速走（每秒约 WALK_SPEED 米），走到路线尽头就沿原路折返，路线短的人来回次数多（用户 12-04 选的）；
+    # 原来是每人用整段合跳时间慢慢走完一遍，21 秒版本里短路线每秒才走 0.2 米，看着像没在动。
+    # 开头、结尾各用 RAMP 秒慢慢起步、慢慢停下；路线特别长、按这个步速走不完一遍的人，就走快一点，保证至少走完一遍
+    WALK_SPEED, RAMP = 0.7, 0.8
+    lens = [float(np.linalg.norm(np.diff(p, axis=0), axis=1).sum()) for p in paths]
+    speeds = [max(WALK_SPEED, L / (dance_end - RAMP)) for L in lens]
+    def walked(t, v):                                                  # 到 t 秒一共走了多少米（匀加速起步、匀速、匀减速停下）
+        t = min(max(t, 0.0), dance_end)
+        if t < RAMP: return v * t * t / (2 * RAMP)
+        if t > dance_end - RAMP: return v * (dance_end - RAMP) - v * (dance_end - t) ** 2 / (2 * RAMP)
+        return v * (t - RAMP / 2)
+    def along(dist, L):                                                # 来回走：走过的米数 → 路线上的位置（0 = 起点，1 = 终点）
+        if L < 1e-6: return 0.0
+        q = dist % (2 * L)
+        return q / L if q <= L else 2 - q / L
     for f in range(1, total_frames + 1):
         t = (f - 1) / fps
-        u = 0.0 if t <= 0 else min(1.0, t / dance_end); u = u * u * (3 - 2 * u)     # 动线：慢慢起步、慢慢停下
-        for ob, d, xy, sp in zip(dancers, D, paths, spot_obs):          # 舞步：每小节一整段循环，从亮相那一帧开始
+        for ob, d, xy, sp, L, v in zip(dancers, D, paths, spot_obs, lens, speeds):   # 舞步：每小节一整段循环，从亮相那一帧开始
             ob["pf"] = float((d["pose_index"] + t / BAR * NF) % NF) if t < dance_end else float(d["pose_index"])
             ob.keyframe_insert('["pf"]', frame=f)
-            x, y = at(xy, u)
+            x, y = at(xy, along(walked(t, v), L))
             ob.location = (x, y, 0); ob.keyframe_insert("location", frame=f)
             sp.location = (x, y - 3.5, 7.5); sp.keyframe_insert("location", frame=f)
     for ob in dancers:
