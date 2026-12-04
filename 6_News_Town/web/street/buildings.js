@@ -2,6 +2,8 @@
 //   makeFacade  左右对称的粉彩店面（底座、壁柱、两扇拱窗、正中门、两侧橱窗、条纹遮篷、招牌、山花）
 //               plain: true   → 配楼：没有招牌和遮篷，门换成窗（用来把街道两边补满）
 //               vitrine: {…}  → 电器行：底层正中是一个凹进去的大橱窗（不进店，电视放在里面）
+//               shopfront: {display, label} → 能进的店（试行）：两侧是凹进去、看得到陈列的橱窗，店名是一楼门上方的立体字，
+//                              二楼不再挂招牌（见 shopfront.js）
 //   makeTheatre 尽头的剧院：更高更宽，四根柱子的门廊、台阶、三角山花、招牌
 //   makeKiosk   入口左边的报刊亭：小亭子、柜台、四角尖顶、条纹遮篷、报纸
 //   makeArch    街口的牌坊
@@ -9,6 +11,7 @@
 
 import * as THREE from "three";
 import * as S from "../lib/town_style.js";
+import { RD, makeShopWindow, DISPLAYS } from "./shopfront.js";
 
 function adder(g) {
   return (geo, m, x, y, z, { shadow = true } = {}) => {
@@ -21,14 +24,30 @@ function adder(g) {
 
 // ---------------- 店面 ----------------
 export function makeFacade({ name = "", sub = "", color, width = 7, height = 7.5, depth = 6,
-                             plain = false, pediment = !plain, vitrine = null } = {}) {
+                             plain = false, pediment = !plain, vitrine = null, shopfront = null } = {}) {
   const g = new THREE.Group();
   g.name = `facade:${name || "plain"}`;
   const wall = S.mat.wall(color), trim = S.mat.trim();
   const add = adder(g);
-  const floorY = height * 0.52;
+  const front = shopfront && !plain && !vitrine;
+  const floorY = height * (front ? 0.56 : 0.52);          // 店面版一楼高一点：遮篷上面要放一行立体字店名
+  // 店面版的两扇橱窗（洞口）：中心 x、下沿、宽、高
+  const SW = { x: width * 0.3, y0: 0.75, w: width * 0.26, h: 1.9 };
 
-  if (vitrine) {
+  if (front) {
+    // 墙身往后退 RD，前面 RD 厚的一层墙在两扇橱窗处开洞（下、上、左中右五块围出洞口）。
+    // 墙身的正面不画：店内机位就在前面这层墙里（z ≈ -0.26），画了会正好挡在镜头前；从街上看它被前面那层墙和橱窗后墙盖住
+    const noFace = new THREE.MeshBasicMaterial({ visible: false });
+    add(new THREE.BoxGeometry(width, height, depth - RD), [wall, wall, wall, wall, noFace, wall], 0, height / 2, -RD - (depth - RD) / 2);
+    const top = SW.y0 + SW.h;
+    add(new THREE.BoxGeometry(width, SW.y0, RD), wall, 0, SW.y0 / 2, -RD / 2);
+    add(new THREE.BoxGeometry(width, height - top, RD), wall, 0, top + (height - top) / 2, -RD / 2);
+    const xs = [-width / 2, -SW.x - SW.w / 2, -SW.x + SW.w / 2, SW.x - SW.w / 2, SW.x + SW.w / 2, width / 2];
+    for (let i = 0; i < 6; i += 2) {
+      const a = xs[i], b = xs[i + 1];
+      add(new THREE.BoxGeometry(b - a, SW.h, RD), wall, (a + b) / 2, SW.y0 + SW.h / 2, -RD / 2);
+    }
+  } else if (vitrine) {
     // 底层正中挖一个大橱窗：墙身往后退 rd，前面用四块墙围出洞口
     const { width: ow, height: oh, bottom: ob, depth: rd = 1.15, lining = S.PALETTE.cream } = vitrine;
     add(new THREE.BoxGeometry(width, height, depth - rd), wall, 0, height / 2, -rd - (depth - rd) / 2);
@@ -71,7 +90,15 @@ export function makeFacade({ name = "", sub = "", color, width = 7, height = 7.5
   const winW = 1.1, winH = 1.7, winY = floorY + 0.35 + winH / 2;
   for (const sx of [-1, 1]) archWindow(g, sx * width * 0.24, winY, winW, winH, trim);
 
-  if (!vitrine) {
+  if (front) {
+    // 楼下：正中一扇门 + 两侧凹进去的橱窗（看得到里面的陈列）
+    const doorW = 1.3, doorH = 2.5;
+    archWindow(g, 0, doorH / 2 + 0.45, doorW, doorH, trim, { door: true });
+    add(new THREE.SphereGeometry(0.05, 16, 12), S.mat.brass(), 0.38, 1.5, 0.12);
+    const display = typeof shopfront.display === "function" ? shopfront.display : DISPLAYS[shopfront.display];
+    for (const sx of [-1, 1]) g.add(makeShopWindow({ x: sx * SW.x, y0: SW.y0, w: SW.w, h: SW.h, color,
+                                                      label: shopfront.label ?? sub, display }));
+  } else if (!vitrine) {
     // 楼下：正中一扇门（配楼换成窗），两侧橱窗
     const doorW = 1.3, doorH = 2.5;
     archWindow(g, 0, doorH / 2 + 0.45, doorW, doorH, trim, { door: !plain });
@@ -84,11 +111,19 @@ export function makeFacade({ name = "", sub = "", color, width = 7, height = 7.5
   }
 
   let sign = null;
-  if (!plain) {
+  if (front) {
+    // 遮篷压低一点、短一点；店名做成立体字，钉在遮篷上方、一楼顶上那段墙上（正对门，街上抬头就看得到）
+    const aw = S.makeAwning(width - 0.6, { color, depth: 1.0, slope: 0.42, drop: 0.3 });
+    aw.position.set(0, 3.42, 0.05);
+    g.add(aw);
+    sign = S.makeText3D(name, { size: 0.34, depth: 0.07, maxWidth: width - 1.3 });
+    sign.position.set(0, 3.6, 0.0);
+    g.add(sign);
+  } else if (!plain) {
     const aw = S.makeAwning(width - 0.6, { color });
     aw.position.set(0, floorY - 0.25, 0.05);
     g.add(aw);
-    sign = S.makeSign(name, { width: width * 0.62, height: 0.85, sub, color: S.PALETTE.cream });
+    sign = S.makeSign3D(name, { width: width * 0.62, height: 0.85, sub, color: S.PALETTE.cream });
     sign.position.set(0, height - 0.75, 0.16);
     g.add(sign);
   } else {
@@ -171,8 +206,15 @@ export function makeTheatre({ name = "News Ball", sub = "the theatre", color = S
     add(new THREE.BoxGeometry(1.25, 1.95, 0.05), S.mat.wall(S.PALETTE.cream), sx * (width / 2 - 1.3), 2.2, 0.08 - porch);
   }
   // 招牌：横梁正面
-  const sign = S.makeSign(name, { width: width * 0.5, height: 0.62, sub, color: S.PALETTE.cream, depth: 0.06 });
-  sign.position.set(0, beamY + 0.35, 0.65);
+  // 店名：立体字直接钉在门廊横梁正面（横梁高 0.7 m，前面在 z = 0.6），像古典建筑檐壁上的题字；下面一行小字
+  const sign = new THREE.Group();
+  sign.position.set(0, beamY, 0.6);
+  const big = S.makeText3D(name, { size: 0.34, depth: 0.06, face: S.PALETTE.ink, maxWidth: width * 0.62 });
+  big.position.y = 0.27; sign.add(big);
+  if (sub) {
+    const small = S.makeText3D(sub.toUpperCase(), { size: 0.075, depth: 0.02, face: S.PALETTE.ink, bevel: false, letterSpacing: 0.2 });
+    small.position.y = 0.09; sign.add(small);
+  }
   g.add(sign);
   // 檐口
   add(new THREE.BoxGeometry(width + 0.4, 0.3, 0.5), trim, 0, height - 0.15, -porch + 0.1);
@@ -201,7 +243,7 @@ export function makeKiosk({ name = "Today's Papers", sub = "news kiosk", color =
   const aw = S.makeAwning(W + 0.1, { color, depth: 0.8, drop: 0.28, slope: 0.35 });
   aw.position.set(0, 0.16 + H - 0.05, 0);
   g.add(aw);
-  const sign = S.makeSign(name, { width: W * 0.9, height: 0.55, sub, depth: 0.06 });
+  const sign = S.makeSign3D(name, { width: W * 0.9, height: 0.55, sub, depth: 0.06 });
   sign.position.set(0, 0.16 + H + 0.75, 0.55);           // 招牌立在尖顶前面，不被屋顶挡住
   g.add(sign);
   // 柜台上的报纸：几摞奶白的纸，上面一道深藏青的"标题"
@@ -239,7 +281,7 @@ export function makeArch({ name = "News Town", sub = "est. 2026 · all the news 
     add(new THREE.SphereGeometry(0.3, 20, 14), trim, x, H + 0.6, 0);
   }
   add(new THREE.BoxGeometry(span + 0.4, 0.22, 0.4), trim, 0, H - 0.4, 0);
-  const sign = S.makeSign(name, { width: span * 0.62, height: 1.1, sub, depth: 0.12 });
+  const sign = S.makeSign3D(name, { width: span * 0.62, height: 1.1, sub, depth: 0.12 });
   sign.position.set(0, H + 0.25, 0);
   g.add(sign);
   // 横梁下挂一串小三角彩旗（店色轮流）

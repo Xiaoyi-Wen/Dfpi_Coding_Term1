@@ -105,7 +105,8 @@ export function buildTown(scene, { tv = null, news = null, makeStand = null, sho
       prompt: "Press E · enter the boutique", message: "Headline Couture — the collection is on its way (boutique team)." },
   ];
   for (const s of shops) {
-    const f = placeSide(makeFacade({ name: s.name, sub: s.sub, color: s.color }), s.side, -12);
+    // 能进的店：凹进去的橱窗（看得到陈列）+ 一楼门上方的立体字店名（shopfront.js）
+    const f = placeSide(makeFacade({ name: s.name, sub: s.sub, color: s.color, shopfront: { display: s.id } }), s.side, -12);
     root.add(f.group);
     const mod = shopModules[s.id];
     if (mod) {                                           // 店交来的站点模块：原点 = 店面正面底边正中，正面朝 +z

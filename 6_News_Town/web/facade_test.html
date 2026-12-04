@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>News Town · Shopfront test</title>
+<style>
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #F6E7DC; }
+  canvas { display: block; }
+  #note { position: fixed; left: 16px; bottom: 14px; color: #2E3A59; font: 15px/1.5 Georgia, serif;
+          background: rgba(244,235,221,.88); padding: 8px 14px; border: 1px solid #2E3A59; }
+</style>
+<!-- three.js 用项目 5 的那份（r170）。从仓库根目录起网页服务：python3 -m http.server -->
+<script type="importmap">{"imports": {"three": "../../5_News_Dance/web/three.module.min.js"}}</script>
+</head>
+<body>
+<div id="note">Shopfront test · left: old · right: new (shop windows + 3D name over the door) &nbsp;|&nbsp;
+  1 street (third person) · 2 both fronts · 3 new front · 4 window close-up · 5 three-quarter · 6 name close-up</div>
+<script type="module">
+// 店面试行：左边旧版餐厅店面，右边新版（凹进去的橱窗 + 一楼的立体字店名），中间站一个小人比例尺
+import * as THREE from "three";
+import * as S from "./lib/town_style.js";
+import { makeFacade } from "./street/buildings.js";
+import { Player } from "./street/player.js";
+
+await S.fontsReady();
+const renderer = S.makeRenderer();
+const scene = new THREE.Scene();
+S.setupScene(scene);
+const camera = S.makeCamera();
+S.onResize(renderer, camera);
+
+const ground = new THREE.Mesh(new THREE.PlaneGeometry(80, 80), S.mat.ground(20, 20));
+ground.rotation.x = -Math.PI / 2; ground.receiveShadow = true; scene.add(ground);
+
+const opts = { name: "The Daily Plate", sub: "restaurant", color: S.SHOP.restaurant };
+const oldF = makeFacade(opts);
+oldF.group.position.set(-4.2, 0, 0); scene.add(oldF.group);
+const newF = makeFacade({ ...opts, shopfront: { display: "restaurant" } });
+newF.group.position.set(4.2, 0, 0); scene.add(newF.group);
+await newF.sign.ready;
+
+const player = new Player();
+player.group.position.set(4.2, 0, 3.2); player.group.rotation.y = Math.PI;   // 背对镜头、面朝店门
+scene.add(player.group);
+
+const V = {
+  1: { p: [4.2, 2.2, 7.4], l: [4.2, 1.45, 1.0] },        // 第三人称：小人身后 4 m、高 2.2 m
+  2: { p: [0, 4.2, 19], l: [0, 3.6, 0] },
+  3: { p: [4.2, 2.6, 9.5], l: [4.2, 3.0, 0] },
+  4: { p: [6.3, 1.7, 2.3], l: [6.3, 1.6, -0.3] },
+  5: { p: [11.5, 2.2, 6.5], l: [4.2, 2.6, 0] },
+  6: { p: [4.2, 3.4, 3.6], l: [4.2, 3.7, 0] },
+};
+let view = +(new URLSearchParams(location.search).get("view") || 1);
+const set = k => { view = k; camera.position.set(...V[k].p); camera.lookAt(...V[k].l); };
+set(view);
+addEventListener("keydown", e => { if (V[e.key]) set(+e.key); });
+renderer.setAnimationLoop(() => renderer.render(scene, camera));
+window.__facade = { scene, camera, renderer, set, newF, oldF };
+</script>
+</body>
+</html>

@@ -164,7 +164,7 @@ export function makeNewsstand({ news, name = "Today's Papers", sub = null, color
   const aw = S.makeAwning(W + 0.1, { color, depth: 1.15, drop: 0.28, slope: 0.4 });
   aw.position.set(0, 2.85, 0.02);
   g.add(aw);
-  const sign = S.makeSign(name, { width: W * 0.86, height: 0.6, sub: sub ?? "news kiosk", depth: 0.06 });
+  const sign = S.makeSign3D(name, { width: W * 0.86, height: 0.6, sub: sub ?? "news kiosk", depth: 0.06 });
   sign.position.set(0, 3.25, 0.05);
   g.add(sign);
   // 侧墙上贴两张大海报（奶白纸 + 深藏青标题线），和正面对称
