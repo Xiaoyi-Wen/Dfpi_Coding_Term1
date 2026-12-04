@@ -25,9 +25,10 @@
 </head>
 <body>
 <div id="hud">
-  <div>服装店测试 · 打开页面 = 进店。<b>← →</b>（或 A / D、点旁边那件）= 换一件到正中；<b>E</b>（或点正中那件）= 拉近看 / 退回。
+  <div>服装店测试 · 打开页面 = 进店。<b>← →</b>（或 A / D、点旁边那件）= 换一件到正中；<b>E</b>（或点正中那件）= 试穿 → 弹出吊牌
+  （<b>← →</b> 翻面、<b>↑ ↓</b> 读原文、<b>X</b> 回轨道）；衣服做好后吊牌下面变成「已挂进试衣间」，自己按 <b>E</b> / Fitting room 才进试衣间。
   机位 <b>1</b> 跟着服装店的机位 · <b>2</b> 从店外正面看整个店内。<br>
-  默认用<b>模拟后端</b>：排队 2 秒 → 制作 6 秒 → 读 <code>raw/costume/&lt;key&gt;/</code> 里已做好的衣服（<code>?key=</code> 指定）。<br>
+  默认用<b>模拟后端</b>：排队 2 秒 → 制作 6 秒（<code>?slow=10</code> 放慢 5 倍） → 读 <code>raw/costume/&lt;key&gt;/</code> 里已做好的衣服（<code>?key=</code> 指定）。<br>
   <code>?api=/api/costume</code> 改用真的 server.py（<code>?ids=</code> 逗号分开的新闻编号）；<code>?facade=0</code> 去掉街道的店面盒子。</div>
   <div id="st">loading…</div>
   <div id="help"></div>
@@ -41,6 +42,7 @@ import { makeCostumeShop } from "./costume.js";
 
 const q = new URLSearchParams(location.search);
 const SAMPLE = q.get("key") || "e54ae46426";            // 今日 3 篇（已做好）；8 件的例子：6548e63982
+const SLOW = +(q.get("slow") || 2);                       // 模拟后端：排队 SLOW 秒、制作 3 × SLOW 秒（?slow=10 试"要等 Blender"的情况）
 const BAG = (q.get("ids") || "3194696,3194381,3194462").split(",");
 
 // 模拟后端：返回的字段和 server.py 约定的一样（backend.md 第 4 节）
@@ -48,13 +50,13 @@ function mockFetch() {
   let t0 = null;
   const dir = `/6_News_Town/raw/costume/${SAMPLE}/`;
   return async (url, opts) => {
-    const early = [dir + "garments.json"];                                  // 进店马上就有：人台和说明牌
+    const early = [dir + "garments.json", dir + "story.json"];              // 进店马上就有：人台、说明牌、吊牌原文
     if (url.endsWith("/start")) { t0 = performance.now(); return { ok: true, key: SAMPLE, state: "queued", position: 1, files: early }; }
     if (url.includes("/status/")) {
       const s = (performance.now() - t0) / 1000;
-      if (s < 2) return { ok: true, key: SAMPLE, state: "queued", position: 1, files: early };
-      if (s < 8) return { ok: true, key: SAMPLE, state: "running", progress: (s - 2) / 6, step: s < 4 ? "做浮雕" : s < 6 ? "渲染" : "导出模型", files: early };
-      return { ok: true, key: SAMPLE, state: "done", progress: 1, files: ["costume.glb", "shop.png", "garments.json"].map(f => dir + f) };
+      if (s < SLOW) return { ok: true, key: SAMPLE, state: "queued", position: 1, files: early };
+      if (s < SLOW * 4) return { ok: true, key: SAMPLE, state: "running", progress: (s - SLOW) / (SLOW * 3), step: "做浮雕", files: early };
+      return { ok: true, key: SAMPLE, state: "done", progress: 1, files: ["costume.glb", "shop.png", "garments.json", "story.json"].map(f => dir + f) };
     }
     const r = await fetch(url, opts);                       // garments.json 之类的静态文件
     if (!r.ok) throw new Error(`${url} → HTTP ${r.status}`);
@@ -102,7 +104,7 @@ renderer.setAnimationLoop(() => {
   else { camPos.set(0, 2.2, 3.5); camLook.set(0, 1.3, -3); }
   camera.position.copy(camPos); camera.lookAt(camLook);
   const s = shop.status();
-  st.textContent = `state: ${s.state}${s.info && s.info.progress != null ? ` · progress ${Math.round(s.info.progress * 100)}%` : ""} · ${s.items} items · ${s.garments} garments · centre ${s.cur + 1} · ${s.close ? "close" : "wide"} · triangles ${renderer.info.render.triangles}`;
+  st.textContent = `state: ${s.state}${s.info && s.info.progress != null ? ` · progress ${Math.round(s.info.progress * 100)}%` : ""} · ${s.items} items · ${s.garments} garments · centre ${s.cur + 1} · ${s.phase}${s.phase === "tag" ? ` (${s.tagSide}, ${s.tagReady ? "ready" : "pressing"})` : ""} · triangles ${renderer.info.render.triangles}`;
   help.textContent = shop.help();
   renderer.render(scene, camera);
 });
