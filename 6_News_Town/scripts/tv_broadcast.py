@@ -6,7 +6,7 @@
     cd 6_News_Town
     python scripts/tv_broadcast.py            # 今天的播报（今天已经生成过就直接用存好的）
     python scripts/tv_broadcast.py --force    # 重新生成
-也可以被 server.py 调用：get_broadcast()
+也可以被 server.py 调用：refresh()（网页每次打开时调：新闻重新抓过才重写稿子）、get_broadcast()
 
 结果（都在 raw/tv/<日期>/，不上传：里面有新闻标题和配图）：
     news.json         这次用到的新闻列表（标题、摘要、链接、日期、配图文件名）
@@ -138,6 +138,26 @@ def copy_image(src, folder):
 
 
 # ---------- 合在一起 ----------
+def news_fetched_at():
+    """今日新闻是几点抓的（raw/today/index.json 的 fetched_at）；还没抓过时返回 None"""
+    try:
+        return json.load(open(TODAY / "index.json")).get("fetched_at")
+    except (OSError, ValueError):
+        return None
+
+
+def refresh():
+    """网页打开时调：今天还没有稿子，或新闻在上次写稿后重新抓过，就重写；否则直接用现有的。
+    返回 (播报, 这次是否重写了)"""
+    day = dt.date.today().isoformat()
+    out_file = TV_DIR / day / "broadcast.json"
+    if out_file.exists():
+        old = json.load(open(out_file))
+        if old.get("news_fetched_at") == news_fetched_at() and "news_fetched_at" in old:
+            return old, False
+    return get_broadcast(day, force=True), True
+
+
 def get_broadcast(day=None, force=False):
     day = day or dt.date.today().isoformat()
     folder = TV_DIR / day
@@ -148,6 +168,7 @@ def get_broadcast(day=None, force=False):
     (folder / "img").mkdir(parents=True, exist_ok=True)
 
     t0 = time.time()
+    fetched_at = news_fetched_at()                            # 先记下，写稿期间新闻又被重抓也不会记错
     news, days, source = load_news()
     json.dump([{k: v for k, v in a.items() if k != "image_path"} for a in news],
               open(folder / "news.json", "w"), ensure_ascii=False, indent=1)
@@ -174,7 +195,8 @@ def get_broadcast(day=None, force=False):
 
     result = dict(day=day, show=SHOW, generated_at=dt.datetime.now().isoformat(timespec="seconds"),
                   mode=mode, model=OLLAMA_MODEL if mode == "ollama" else "", error=error,
-                  news_days=days, news_count=len(news), news_source=source.split("（")[0], news_until=news[0]["date"], voice=VOICE,
+                  news_days=days, news_count=len(news), news_source=source.split("（")[0], news_until=news[0]["date"],
+                  news_fetched_at=fetched_at, voice=VOICE,
                   script=script, sentences=split_sentences(script), stories=stories,
                   headlines=[dict(title=a["title"], date=a["date"]) for a in news])
     json.dump(result, open(out_file, "w"), ensure_ascii=False, indent=1)

@@ -12,7 +12,9 @@
   3. 唯一一条 Blender 队列：Blender 只有一个，同一时间只跑一个任务，其余排队。
      任务经 MCP 发给开着的 Blender 执行：
      网页 →（HTTP）→ server.py →（MCP）→ Blender MCP server →（TCP）→ Blender 插件 →（bpy）→ Blender
-  4. 今日报纸刷新：POST /api/today/refresh（后台调 scripts/today_news.py）
+  4. 今日报纸刷新：POST /api/today/refresh（后台调 scripts/today_news.py；抓完接着更新电视稿）
+  5. 电视稿更新：POST /api/tv/refresh（后台调 scripts/tv_broadcast.py 的 refresh()：
+     新闻重新抓过才让 Ollama 重写，否则直接用现有稿子）；网页每次打开都调一次
 
 其他：GET /api/queue（队列一览）、GET /api/blender（Blender 连得上吗）。
 
@@ -276,6 +278,8 @@ def refresh_today():
         traceback.print_exception(e)
         TODAY.update(state="error", error=explain(e))
     TODAY["finished_at"] = time.time()
+    if TODAY["state"] == "done":
+        start_tv_refresh()                          # 新闻换了，电视稿也跟着重写
 
 
 @app.post("/api/today/refresh")
@@ -289,6 +293,39 @@ def api_today_refresh():
 @app.get("/api/today/status")
 def api_today_status():
     return jsonify(TODAY)
+
+
+# ---------------- 电视稿 ----------------
+TV = {"state": "idle"}
+_tv_lock = threading.Lock()
+
+def refresh_tv():
+    try:
+        import tv_broadcast
+        b, changed = tv_broadcast.refresh()
+        TV.update(state="done", day=b["day"], changed=changed, mode=b.get("mode"))
+    except Exception as e:
+        traceback.print_exception(e)
+        TV.update(state="error", error=explain(e))
+    TV["finished_at"] = time.time()
+
+
+def start_tv_refresh():
+    with _tv_lock:
+        if TV["state"] != "running":
+            TV.clear(); TV.update(state="running", started_at=time.time())
+            threading.Thread(target=refresh_tv, daemon=True).start()
+
+
+@app.post("/api/tv/refresh")
+def api_tv_refresh():
+    start_tv_refresh()
+    return jsonify(TV)
+
+
+@app.get("/api/tv/status")
+def api_tv_status():
+    return jsonify(TV)
 
 
 # ---------------- 网页和数据 ----------------

@@ -64,6 +64,7 @@ let tv = null;
 try {
   tv = new NewsTV();
   await tv.load("../raw/tv/");
+  tv.refresh();                    // 不等它：后端看新闻有没有重新抓过，重写了稿子就自动换上
 } catch (e) { console.warn("电视的播报数据没读到，先不放电视：", e); tv = null; }
 
 // 报刊亭：今日报纸（raw/today/）+ 挑选面板 + 购物袋；读不到也不影响逛街

@@ -10,6 +10,7 @@
 //   const tv = new NewsTV();                   // 原点 = 橱窗底边正中，正面朝 +z，东西都在 z < 0 一侧（玻璃后面）
 //   tv.group.position.set(橱窗底边中点);  scene.add(tv.group);
 //   await tv.load("../raw/tv/");               // 放 latest.json 和各期播报的文件夹
+//   tv.refresh();                              // 不用 await：请后端（server.py）看新闻有没有重新抓过，重写了稿子就换上新稿
 //   tv.play();                                 // 开始播报。必须在一次按键 / 点击之后调用（浏览器的规定）
 //   tv.watchShot(camera) → {position, lookAt}  // 看电视机位：按 E 后把镜头缓动到这里（第三人称看不清字幕）
 //   tv.triggerPoint() / tv.triggerRadius        // 小人离这个点 2 m 以内时提示"按 E"
@@ -178,6 +179,29 @@ export class NewsTV {
     this._drawCard();
     this._draw();
     return this.data;
+  }
+
+  // ---------- 打开网页时更新稿子 ----------
+  // 先播现有的稿子，同时请后端 POST /api/tv/refresh：新闻重新抓过就让 Ollama 重写（约几秒）。
+  // 写好后重新读 latest.json；正在播报就等这一段播完再换。没有后端（比如用 http.server 打开）就什么都不做。
+  async refresh(api = "/api/tv") {
+    const sleep = ms => new Promise(ok => setTimeout(ok, ms));
+    try {
+      let st = await (await fetch(api + "/refresh", { method: "POST" })).json();
+      for (let i = 0; st.state === "running" && i < 120; i++) {           // 最多等约 3 分钟
+        await sleep(1500);
+        st = await (await fetch(api + "/status", { cache: "no-store" })).json();
+      }
+      if (st.state !== "done") { if (st.error) console.warn("电视稿没更新成功，先播旧稿：", st.error); return false; }
+      if (!st.changed && this.data && st.day === this.data.day) return false;   // 没变，不用重读
+      while (this.state === "playing") await sleep(1000);
+      this.images = {};
+      await this.load(this.base);
+      console.info(`电视换上新稿：${this.data.day}（${this.data.generated_at}）`);
+      return true;
+    } catch (e) {
+      return false;                                                       // 没有后端：照旧播现有的稿子
+    }
   }
 
   // 这一句讲的是哪条新闻：和每条新闻标题比，相同的词最多的那条（开头、结尾两句不配新闻）
