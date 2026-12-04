@@ -72,8 +72,10 @@ export class Bag {
 }
 
 // ---------------- 挑选面板 + 点选报架 ----------------
-// 进报刊亭后：镜头对着整排报架；鼠标指到哪一格，那一格的话题牌变成深色；点一格（或右边列表里的话题）
-// → 镜头拉近这一格，右边面板列出这个话题的全部新闻，点一篇放进袋子 / 拿出来；"← All shelves" 回到整排报架。
+// 进报刊亭后：镜头对着整排报架，右边不放话题列表，只在右下角留一张小卡片（袋子 + Take the bag）；
+// 按住鼠标拖动画面平移、滚轮拉近拉远（放大后看不全的格子拖过去看）；鼠标指到哪一格，那一格的话题牌变成深色；
+// 点一格 → 镜头拉近这一格，右边弹出面板列出这个话题的全部新闻，点一篇放进袋子 / 拿出来；"← All shelves" 回到整排报架。
+// 没有报刊亭模型时（读不到模型），右边面板照旧列出话题。
 const C = {
   sky: S.css(S.PALETTE.sky), cream: S.css(S.PALETTE.cream), ink: S.css(S.PALETTE.ink),
   seam: S.css(S.PALETTE.seam), mint: S.css(S.SHOP.kiosk),
@@ -84,6 +86,11 @@ const STYLE = `
       display: none; flex-direction: column; color: ${C.ink}; background: ${C.cream};
       border: 1px solid ${C.ink}; box-shadow: 6px 6px 0 ${C.mint}; font: 14px/1.4 ${S.FONT.text}; z-index: 10; }
 .ns.open { display: flex; }
+.ns.compact { top: auto; width: min(380px, calc(100vw - 32px)); }
+.ns.compact header, .ns.compact .bar, .ns.compact .list { display: none; }
+.ns.compact footer { border-top: 0; }
+.ns .tip { font-size: 12.5px; opacity: .8; margin-bottom: 6px; }
+.ns:not(.compact) .tip { display: none; }
 .ns header { padding: 14px 18px 10px; border-bottom: 1px solid ${C.ink}; background: ${C.mint}; }
 .ns h2 { margin: 0; font: 28px/1.1 ${S.FONT.display}; letter-spacing: .01em; }
 .ns .dek { font-size: 12.5px; opacity: .8; margin-top: 3px; }
@@ -141,6 +148,7 @@ export class NewsStand {
     this.topic = null;              // null = 整排报架；否则 = 正在看的话题
     this.hover = null;              // 鼠标指着的分区
     this.isOpen = false;
+    this.view = { x: 0, y: 0, zoom: 1 };   // 整排报架时：拖动平移（报刊亭局部坐标，米）+ 滚轮远近（1 = 整排都框进来）
     this.finished = false;          // 点了 "Take the bag" → 站点结束，回到街上
     this.shot = { position: new THREE.Vector3(), lookAt: new THREE.Vector3() };   // 站点机位（世界坐标），会随选中的格子变
     this.topics = this._topics();
@@ -185,7 +193,8 @@ export class NewsStand {
     this.takeBtn = el("button", "btn main", "Take the bag");
     this.takeBtn.onclick = () => { if (this.bag.ready) this.finished = true; };
     actions.append(this.hint, this.clearBtn, this.takeBtn);
-    foot.append(line, this.chips, actions);
+    this.tip = el("div", "tip", "Click a shelf to open it · drag to look around · scroll to zoom");
+    foot.append(this.tip, line, this.chips, actions);
     root.append(head, this.bar, this.list, foot);
     // 面板里的按键不传给街上的操作；Esc 照常离开
     root.addEventListener("keydown", e => { if (e.key !== "Escape") e.stopPropagation(); });
@@ -202,17 +211,42 @@ export class NewsStand {
       const hit = ray.intersectObjects(this.model.hits, false)[0];
       return hit ? hit.object.userData.zone : null;
     };
+    // 拖动：只在整排报架时；移动超过 5 像素算拖动，松手时不当作点击
+    let drag = null;
+    this.dom.addEventListener("pointerdown", e => {
+      if (!this.isOpen || this.topic || e.button !== 0) return;
+      drag = { x: e.clientX, y: e.clientY, moved: false };
+    });
+    addEventListener("pointerup", () => { if (drag && drag.moved) this.dom.style.cursor = ""; setTimeout(() => { drag = null; }, 0); });
     this.dom.addEventListener("pointermove", e => {
       if (!this.isOpen) return;
+      if (drag && e.buttons & 1) {
+        const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
+        if (!drag.moved && Math.hypot(dx, dy) > 5) { drag.moved = true; this._setHover(null); }
+        if (drag.moved) {
+          const perPx = 2 * Math.tan(THREE.MathUtils.degToRad(this.camera.fov / 2)) * this._dist / innerHeight;   // 每像素多少米
+          this.view.x -= dx * perPx; this.view.y += dy * perPx;
+          drag.x = e.clientX; drag.y = e.clientY;
+          this.dom.style.cursor = "grabbing";
+          this._aim();
+          return;
+        }
+      }
       this._setHover(pick(e));
-      this.dom.style.cursor = this.hover ? "pointer" : "";
+      this.dom.style.cursor = this.hover ? "pointer" : this.topic ? "" : "grab";
     });
     this.dom.addEventListener("pointerleave", () => { if (this.isOpen) this._setHover(null); });
     this.dom.addEventListener("click", e => {
-      if (!this.isOpen) return;
+      if (!this.isOpen || (drag && drag.moved)) return;
       const z = pick(e);
       if (z) this.select(z.topic);
     });
+    this.dom.addEventListener("wheel", e => {
+      if (!this.isOpen || this.topic) return;
+      e.preventDefault();
+      this.view.zoom = THREE.MathUtils.clamp(this.view.zoom * Math.exp(e.deltaY * 0.0015), 0.35, 1);
+      this._aim();
+    }, { passive: false });
   }
   _setHover(zone) {
     if (zone === this.hover) return;
@@ -231,11 +265,26 @@ export class NewsStand {
     const zone = this.topic && this.model.zones.find(z => z.topic === this.topic);
     const g = this.model.group;
     g.updateWorldMatrix(true, false);
-    const c = zone ? zone.center : OVERVIEW.center, w = zone ? ZONE_FRAME.w : OVERVIEW.w, h = zone ? ZONE_FRAME.h : OVERVIEW.h;
+    const w = zone ? ZONE_FRAME.w : OVERVIEW.w, h = zone ? ZONE_FRAME.h : OVERVIEW.h;
     const cam = this.camera, tanH = Math.tan(THREE.MathUtils.degToRad(cam.fov / 2)), aspect = cam.aspect;
-    const panelW = Math.min(500, innerWidth - 32) + 16 + 6;               // 面板宽 + 右边距 + 阴影
+    const side = zone || !this.model;                                     // 右边有没有大面板（整排报架时没有）
+    const panelW = side ? Math.min(500, innerWidth - 32) + 16 + 6 : 0;    // 面板宽 + 右边距 + 阴影
     const f = Math.min(0.7, panelW / innerWidth);                         // 面板占画面宽度的比例
-    const d = Math.min(12, Math.max(h / (2 * tanH), w / ((1 - f) * 2 * tanH * aspect)) * 1.05);   // 最远 12 m：街上不会退到对面房子里
+    // 整排报架时右下角有小卡片：画面下面留出卡片的高度，报架整个落在卡片上方
+    const padPx = !side && this.root.classList.contains("compact") ? this.root.offsetHeight + 24 : 0;
+    const padF = Math.min(0.4, padPx / innerHeight);                         // 卡片占画面高度的比例
+    let d = Math.min(12, Math.max(h / ((1 - padF) * 2 * tanH), w / ((1 - f) * 2 * tanH * aspect)) * 1.05);   // 最远 12 m：街上不会退到对面房子里
+    let c = zone ? zone.center : OVERVIEW.center;
+    if (!zone) {
+      // 整排报架：滚轮拉近（最近 1.6 m），拖动平移；平移限制在报架范围内（看到的比报架还宽时就不能移）
+      d = Math.max(1.6, d * this.view.zoom);
+      const halfW = tanH * aspect * d, halfH = tanH * d;
+      const mx = Math.max(0, OVERVIEW.w / 2 - halfW + 0.3), my = Math.max(0, OVERVIEW.h / 2 - halfH + 0.2);
+      this.view.x = THREE.MathUtils.clamp(this.view.x, -mx, mx);
+      this.view.y = THREE.MathUtils.clamp(this.view.y, -my, my);
+      c = c.clone().add(new THREE.Vector3(this.view.x, this.view.y - padF * tanH * d, 0));
+    }
+    this._dist = d;
     const shift = f * tanH * aspect * d;                                  // 往右平移多少，目标才在左边空地正中
     const p = c.clone().add(new THREE.Vector3(shift, 0.12 * d, d));
     const l = c.clone().add(new THREE.Vector3(shift, 0, 0));
@@ -246,8 +295,8 @@ export class NewsStand {
   select(topic) {
     this.topic = topic;
     this.list.scrollTop = 0;
+    this._render();                 // 先换面板（小卡片 / 大面板），再按面板大小取景
     this._aim();
-    this._render();
   }
 
   _render() {
@@ -256,8 +305,9 @@ export class NewsStand {
     this.bar.replaceChildren();
     this.list.replaceChildren();
 
+    this.root.classList.toggle("compact", !this.topic && !!this.model);   // 整排报架：只留右下角的小卡片
     if (!this.topic) {
-      // 整排报架：话题列表（和架子上的格子一一对应）
+      // 没有模型时：右边列出话题（有模型时这部分藏起来，直接点报架）
       this.bar.append(el("span", "note", this.model ? "Click a shelf, or pick a topic below." : "Pick a topic."));
       for (const t of this.topics) {
         const row = el("button", "shelf");
@@ -316,9 +366,10 @@ export class NewsStand {
     this.finished = false;
     this.isOpen = true;
     this.topic = null;
-    this._aim();
+    this.view = { x: 0, y: 0, zoom: 1 };
     this._render();
     this.root.classList.add("open");
+    this._aim();
   }
   close() {
     this.isOpen = false;
