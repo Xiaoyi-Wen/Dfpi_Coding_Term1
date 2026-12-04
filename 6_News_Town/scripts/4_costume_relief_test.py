@@ -88,7 +88,8 @@ def relief(img, mask, depth, start):
 
 
 # ---------- 染色 + 印花 ----------
-def recolor(r, colors, handwriting, file, back_file=None):
+def shading(r):
+    """照片的明暗（正面 L、背面 Lb）：只和衣服照片有关，和新闻无关，所以衣服库可以提前算好存起来"""
     from scipy.ndimage import distance_transform_edt, gaussian_filter
     im = r["img"].astype(float) / 255
     m = r["mask"]
@@ -98,10 +99,16 @@ def recolor(r, colors, handwriting, file, back_file=None):
     inner = distance_transform_edt(m) > EDGE_BAND
     _, (iy, ix) = distance_transform_edt(~inner, return_indices=True)
     L = L[iy, ix]
-    _paint(m, L, colors, handwriting, file)
-    if back_file:                                           # 背面：明暗大幅模糊，只留大的起伏，没有扣子、细褶
-        Lb = gaussian_filter(np.where(inner, L, np.median(L[m])), 8)
-        _paint(m, Lb, colors, handwriting, back_file)
+    # 背面：明暗大幅模糊，只留大的起伏，没有扣子、细褶
+    Lb = gaussian_filter(np.where(inner, L, np.median(L[m])), 8)
+    return L, Lb
+
+
+def recolor(r, colors, handwriting, file, back_file=None):
+    L, Lb = shading(r)
+    _paint(r["mask"], L, colors, handwriting, file)
+    if back_file:
+        _paint(r["mask"], Lb, colors, handwriting, back_file)
 
 
 def _paint(m, L, colors, handwriting, file):
