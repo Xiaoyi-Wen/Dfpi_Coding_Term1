@@ -5,6 +5,10 @@
     Blender -b --python scripts/costume_relief_blender.py -- raw/costume_relief/garments.json raw/costume_relief/render.png
 多拍几个角度检查（第 3 个参数是存图的文件夹）：
     Blender -b --python scripts/costume_relief_blender.py -- raw/costume_relief/garments.json raw/costume_relief/render.png raw/costume_relief/views
+给网页用（costume_backend.py 交给 server.py 排队，经 MCP 在开着的 Blender 里跑）：
+    Blender -b --python scripts/costume_relief_blender.py -- --glb raw/costume/<key>
+      读 <key>/garments.json（start() 写好的），输出 shop.png（橱窗渲染图）+ costume.glb（只含衣服，给网页）；
+      运行中写 progress.json，出错写 error.json
 
 衣服是封闭的整件：正面浮雕 + 背面（平滑的起伏 + 模糊掉扣子细褶的背面贴图），在轮廓上接起来（以后能给网页里的人物穿）。
 风格按小镇的"粉彩对称"规范：粉色衬底 #E8A5A5、奶白展台 #F4EBDD、淡杏色环境光 #F6E7DC、地面暖灰 #CFC4B8；
@@ -21,6 +25,22 @@ PINK, CREAM, APRICOT, STONE, NAVY = "#E8A5A5", "#F4EBDD", "#F6E7DC", "#CFC4B8", 
 PLINTH_H = 0.25         # 展台高度
 GAP = 0.12              # 下摆和展台之间露出的支架
 SPACING = 1.75          # 几件衣服之间的距离
+
+
+_CTX = None
+
+
+def clear_scene():
+    """清空成空白场景。经 MCP 在开着的 Blender 里跑时，read_factory_settings 会被插件拒绝；
+    read_homefile 之后当前窗口会变成空，导入、加物体等操作会报 context is incorrect，
+    所以清完把窗口接回来（-b 后台没有窗口，跳过）。写法由「后端」会话 12-04 给出、实测通过。"""
+    global _CTX
+    bpy.ops.wm.read_homefile(use_empty=True, use_factory_startup=True)
+    wm = bpy.context.window_manager
+    if bpy.context.window is None and wm.windows:
+        w = wm.windows[0]
+        _CTX = bpy.context.temp_override(window=w, screen=w.screen)
+        _CTX.__enter__()
 
 
 def lin(hexstr, a=1.0):
@@ -169,6 +189,7 @@ def scene(n):
     cam = bpy.data.objects.new("cam", cam_d)
     bpy.context.collection.objects.link(cam)
     dist = (width / 2) / math.tan(math.radians(19.8)) * 0.92     # 画面宽度刚好装下几件衣服和展台
+    dist = max(dist, 6.3)                                     # 只有 1–2 件时别贴太近：上下要装下人台头和展台（约 2.2 米高）
     cam.location = (0, -dist, 1.2)
     cam.rotation_euler = (math.radians(90), 0, 0)             # 正面、水平、居中
     bpy.context.scene.camera = cam
@@ -189,19 +210,22 @@ def render(out, w=1800, h=900):
 
 
 def build(items, root):
-    bpy.ops.wm.read_factory_settings(use_empty=True)
+    clear_scene()
     cream, navy = matte("cream", CREAM), matte("navy", NAVY, 0.6)
     n = len(items)
-    tris = 0
+    tris, garments = 0, []
     for k, it in enumerate(items):
         x0 = (k - (n - 1) / 2) * SPACING
         ob, top, depth, t = relief_mesh(f"garment_{k}", root / it["grid"], x0)
         ob.data.materials.append(fabric(f"fabric_{k}", root / it["texture"]))
         ob.data.materials.append(fabric(f"fabric_{k}_back", root / it.get("texture_back", it["texture"])))
+        ob["news_id"], ob["garment_id"] = str(it.get("news_id", "")), str(it.get("garment_id", ""))   # 网页读 glb 时能认出是哪篇新闻
         stand(x0, top, depth, cream, navy)
         tris += t
+        garments.append(ob)
     scene(n)
     print(f"衣服共 {tris} 个三角面")
+    return garments
 
 
 def render_views(out_dir, n, angles=(0, 45, 90, 135, 180)):
@@ -228,12 +252,80 @@ def render_views(out_dir, n, angles=(0, 45, 90, 135, 180)):
     render(out_dir / "view_row_30.png", 1800, 900)
 
 
-if __name__ == "__main__":
+# ---------------- 给网页用：导出 glb ----------------
+TRIS_PER_GARMENT, TRIS_MAX = 40_000, 240_000   # 每件约 4 万三角面、一袋（最多 8 件）一共 ≤ 24 万
+
+
+def tri_count(ob):
+    me = ob.evaluated_get(bpy.context.evaluated_depsgraph_get()).to_mesh()
+    me.calc_loop_triangles()
+    n = len(me.loop_triangles)
+    ob.evaluated_get(bpy.context.evaluated_depsgraph_get()).to_mesh_clear()
+    return n
+
+
+def export_glb(path, garments):
+    """只导出衣服（展台、人台头、墙、灯、相机由网页的 town_style.js 负责）。
+    每件在轮廓磨平之后再减面（导出时一起应用）；贴图本来就 ≤ 2048（Met 照片约 625 像素高），不用缩。
+    坐标：单位米，y 轴朝上（glTF 规定，导出器自动转换）；衣服排成一排，x 方向间隔 SPACING，
+    下摆离地 PLINTH_H + GAP（和渲染图一样摆在展台上方）。每件衣服的 extras 里有 news_id、garment_id。
+    返回导出的三角面数。"""
+    per = min(TRIS_PER_GARMENT, TRIS_MAX // max(1, len(garments)))
+    for ob in garments:
+        t = tri_count(ob)
+        if t > per:
+            d = ob.modifiers.new("decimate", "DECIMATE")     # 加在轮廓磨平后面：先磨平再减面
+            d.ratio = per / t
+    bpy.ops.object.select_all(action="DESELECT")
+    for ob in garments:
+        ob.select_set(True)
+    bpy.ops.export_scene.gltf(filepath=str(path), export_format="GLB", use_selection=True,
+                              export_image_format="JPEG", export_apply=True, export_extras=True,
+                              export_cameras=False, export_lights=False)
+    return sum(tri_count(ob) for ob in garments)
+
+
+def write_progress(folder, progress, step):
+    """后端约定：运行中往结果文件夹写 progress.json，server.py 读它转给网页显示进度"""
+    (folder / "progress.json").write_text(json.dumps({"progress": progress, "step": step}, ensure_ascii=False),
+                                          encoding="utf-8")
+
+
+def make_glb(folder):
+    """--glb <文件夹>：读 garments.json → shop.png（渲染图）+ costume.glb（给网页）"""
+    folder.mkdir(parents=True, exist_ok=True)
+    (folder / "error.json").unlink(missing_ok=True)
+    try:
+        write_progress(folder, 0.05, "读衣服")
+        src = folder / "garments.json"
+        items = json.load(open(src, encoding="utf-8"))
+        root = next(p for p in src.parents if (p / "scripts").is_dir())   # 往上找到 6_News_Town/
+        write_progress(folder, 0.1, "做浮雕")
+        garments = build(items, root)
+        write_progress(folder, 0.45, "渲染")
+        render(folder / "shop.png", 1800, 900)
+        write_progress(folder, 0.8, "导出模型")
+        tmp = folder / "costume.tmp.glb"                   # 先写临时文件再改名：有 costume.glb 就算做好了
+        tris = export_glb(tmp, garments)
+        tmp.replace(folder / "costume.glb")
+        print(f"[服装店] 已导出 costume.glb：{len(garments)} 件、{tris} 三角面、"
+              f"{(folder / 'costume.glb').stat().st_size / 1e6:.1f} MB")
+        write_progress(folder, 1.0, "做好了")
+    except Exception as e:                                 # 出错时留一个 error.json，后端的 status() 读它
+        (folder / "error.json").write_text(json.dumps({"error": f"{type(e).__name__}: {e}"}, ensure_ascii=False),
+                                           encoding="utf-8")
+        raise
+
+
+if __name__ == "__main__" and "--" in sys.argv:
     argv = sys.argv[sys.argv.index("--") + 1:]
-    src, out = Path(argv[0]).resolve(), Path(argv[1]).resolve()
-    items = json.load(open(src))
-    root = next(p for p in src.parents if (p / "scripts").is_dir())   # 往上找到 6_News_Town/
-    build(items, root)
-    render(out)
-    if len(argv) > 2:                                      # 第 3 个参数：多视角图存到哪个文件夹
-        render_views(Path(argv[2]).resolve(), len(items))
+    if argv[0] == "--glb":
+        make_glb(Path(argv[1]).resolve())
+    else:
+        src, out = Path(argv[0]).resolve(), Path(argv[1]).resolve()
+        items = json.load(open(src))
+        root = next(p for p in src.parents if (p / "scripts").is_dir())   # 往上找到 6_News_Town/
+        build(items, root)
+        render(out)
+        if len(argv) > 2:                                  # 第 3 个参数：多视角图存到哪个文件夹
+            render_views(Path(argv[2]).resolve(), len(items))
