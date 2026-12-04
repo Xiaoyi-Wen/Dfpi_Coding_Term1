@@ -33,7 +33,8 @@ const worldOf = (obj, local) => { obj.group.updateWorldMatrix(true, false); retu
 
 // news：今日报纸（news_stand.js 的 loadNews）；makeStand(model)：拿报刊亭模型做点选面板（NewsStand），返回它
 // 读不到新闻时退回旧的小报刊亭，只显示一句说明
-export function buildTown(scene, { tv = null, news = null, makeStand = null } = {}) {
+// shopModules：各店交来的站点对象（如 { restaurant }），有 group 的放进本店店面；没给的店用占位站点
+export function buildTown(scene, { tv = null, news = null, makeStand = null, shopModules = {} } = {}) {
   const root = new THREE.Group();
   root.name = "town";
   scene.add(root);
@@ -106,6 +107,13 @@ export function buildTown(scene, { tv = null, news = null, makeStand = null } = 
   for (const s of shops) {
     const f = placeSide(makeFacade({ name: s.name, sub: s.sub, color: s.color }), s.side, -12);
     root.add(f.group);
+    const mod = shopModules[s.id];
+    if (mod) {                                           // 店交来的站点模块：原点 = 店面正面底边正中，正面朝 +z
+      if (mod.group) f.group.add(mod.group);
+      mod.needsBag = true;
+      stations.push(mod);
+      continue;
+    }
     const st = {
       id: s.id, label: s.name, prompt: s.prompt, message: s.message, needsBag: true,
       start: (bag) => { st.message = `${s.message} Your bag: ${bag.length} stories.`; },   // 占位：等各店交站点模块

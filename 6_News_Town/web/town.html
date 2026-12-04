@@ -32,7 +32,7 @@
 <div id="bag" class="panel"><b>Bag · <span id="bagN">0</span> stories</b><ol id="bagList"></ol></div>
 <div id="flash" class="panel"></div>
 <div id="prompt" class="panel"></div>
-<div id="station" class="panel"><div id="stMsg"></div><div class="sub">W A S D or Esc to step back into the street</div></div>
+<div id="station" class="panel"><div id="stMsg"></div><div class="sub" id="stSub">W A S D or Esc to step back into the street</div></div>
 <script type="module">
 import * as THREE from "three";
 import * as S from "./lib/town_style.js";
@@ -42,6 +42,7 @@ import { Player } from "./street/player.js";
 import { ThirdPerson } from "./street/third_person.js";
 import { NewsTV } from "./tv/tv.js";
 import { loadNews, Bag, NewsStand } from "./street/news_stand.js";
+import { makeRestaurant } from "./restaurant/restaurant.js";
 
 await S.fontsReady();
 const renderer = S.makeRenderer();
@@ -69,7 +70,11 @@ let news = null;
 try { news = await loadNews("../raw/"); }
 catch (e) { console.warn("今日报纸没读到，报刊亭先不能挑新闻：", e); }
 
-const town = buildTown(scene, { tv, news,
+// 餐厅（restaurant/restaurant.js）：本身就是站点对象，进店后自己调后端 /api/restaurant（server.py）
+const restaurant = makeRestaurant({ getBag: () => bag.ids });
+restaurant.bind(renderer.domElement, camera);
+
+const town = buildTown(scene, { tv, news, shopModules: { restaurant },
   makeStand: model => new NewsStand({ news, bag, model, camera, dom: renderer.domElement }) });
 const stand = town.stand;
 const player = new Player();
@@ -89,6 +94,7 @@ const hud = {
   station(st) {
     $("station").style.display = st && st.message ? "block" : "none";
     $("stMsg").textContent = st && st.message ? st.message : "";
+    $("stSub").textContent = st && st.help ? "" : st && st.stayOnMove ? "Esc to step back into the street" : "W A S D or Esc to step back into the street";
     if (st) this.prompt("");
     $("bag").style.display = st && st.id === "kiosk" ? "none" : "block";   // 挑选面板也在右上，打开时先藏起袋子
   },
@@ -109,10 +115,16 @@ renderer.setAnimationLoop(() => {
   const dt = Math.min(clock.getDelta(), 0.05);
   tp.update(dt);
   if (tv) tv.update(dt);
+  restaurant.update(dt);
+  const st = tp.active;                          // 店里有操作提示 help() 的，底部面板每帧显示它
+  if (st && st.help) {
+    const h = st.help();
+    if (h !== $("stMsg").textContent) { $("stMsg").textContent = h; $("station").style.display = h ? "block" : "none"; }
+  }
   sky.update(dt);
   renderer.render(scene, camera);
 });
-window.__town = { scene, camera, player, tp, town, tv, bag, news, stand };
+window.__town = { scene, camera, player, tp, town, tv, bag, news, stand, restaurant };
 </script>
 </body>
 </html>
