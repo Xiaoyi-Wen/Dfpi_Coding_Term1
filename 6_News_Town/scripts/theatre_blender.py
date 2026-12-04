@@ -1,5 +1,5 @@
 """
-剧院 · Blender 渲染一场演出（粉彩版 News Ball）：show.json + show.wav → show.mp4（约 15 秒，带声音）
+剧院 · Blender 渲染一场演出（粉彩版 News Ball）：show.json + show.wav → show.mp4（21 秒，带声音）
 
 由 server.py 经 MCP 发给开着的 Blender 执行（效果等于 Blender -b -P theatre_blender.py -- <结果文件夹>）。
 show.json 由 theatre_backend.py 的 start() 做好；这里只搭舞台、设动画、渲染。
@@ -13,7 +13,7 @@ show.json 由 theatre_backend.py 的 start() 做好；这里只搭舞台、设�
   追光      每位舞者一盏柔和的聚光，颜色取自自己的服装；自己话题敲响时变亮
   背景 VJ   后墙前一块奶白边框的屏：每个话题一列圆点灯，敲响时亮起往上冲；底色跟着最近敲响的话题染色（沿用项目 5 的 LED 墙，改成粉彩）
   镜头      正面居中对称（小镇的签名构图），整场不动（推近会让两边幕布的边一像素一像素地爬，看着像闪）
-  时间      合跳 9 小节（每小节正好是一段 1.5 秒的循环，所以每小节开头都回到亮相姿势）+ 谢幕 1 小节（停在亮相姿势）
+  时间      合跳 13 小节（每小节正好是一段 1.5 秒的循环，所以每小节开头都回到亮相姿势）+ 谢幕 1 小节（停在亮相姿势）
 
 运行：
   经 server.py（正式）：自动
