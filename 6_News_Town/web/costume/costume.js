@@ -618,15 +618,12 @@ function makeBooth() {
       if (worn) { doll.body.remove(worn); worn = null; }
       if (!slot || !slot.garment) return;
       worn = slot.garment.clone();
-      // 正面、背面是两块网格：前后位置靠前（z 大）的是正面
-      const zc = o => new THREE.Box3().setFromObject(o).getCenter(new THREE.Vector3()).z;
-      const parts = worn.children.filter(o => o.isMesh), front = parts.reduce((a, b) => (zc(b) > zc(a) ? b : a), parts[0]);
-      const fabric = slot.armMap ? fabricColor(front.material.map, slot.armMap) : null;
+      const fabric = new THREE.Color((slot.item.colors || ["#2E3A59"])[0]);
       worn.traverse(o => {
         if (!o.isMesh) return;
         o.material = [].concat(o.material).map(m => {
           const c = m.clone(); c.transparent = false; c.opacity = 1; c.depthWrite = true;
-          if (slot.armMap) removeArms(c, slot.armMap, o === front, fabric);
+          if (slot.armMap) armsToFabric(c, slot.armMap, fabric);
           return c;
         });
         if (o.material.length === 1) o.material = o.material[0];
@@ -654,12 +651,10 @@ function makeBooth() {
 }
 
 // 藏起小人身上"画"出来的衣服（外套、裤子、下摆边、领子、铜扣、报童包和带子），只留头、头发、蝴蝶结、鞋
-// 衣服照片里的人台手臂：报童自己没有手，穿上后不该带着一双人台的手。只改试衣间这一份材质，展台上的人台照旧有奶白手臂。
-// 手臂位置图（后端 arm_<k>.png）：255 = 垂在身体旁边的手臂，128 = 搭在布料前面的手
-//   正面：手臂都不画（挖掉）
-//   背面：旁边的也挖掉（整条手臂就没了）；前面的改成这件衣服布料的平均颜色、两面都画——挖掉正面后看进去是裙子里侧，不是透明窟窿
-function removeArms(mat, armMap, isFront, fabric) {
-  if (!isFront) mat.side = THREE.DoubleSide;
+// 衣服照片里的人台手臂（贴图上是奶白 × 明暗）→ 布料色 × 同样的明暗：报童自己没有手，
+// 穿上后不该露出一双白色的人台手，看起来像衣服的袖子。只改试衣间这一份材质，展台上的人台照旧是奶白手臂
+const CREAM_LUM = (() => { const c = new THREE.Color("#F4EBDD"); return 0.299 * c.r + 0.587 * c.g + 0.114 * c.b; })();
+function armsToFabric(mat, armMap, fabric) {
   mat.onBeforeCompile = sh => {
     sh.uniforms.armMap = { value: armMap };
     sh.uniforms.armFabric = { value: fabric };
@@ -667,30 +662,10 @@ function removeArms(mat, armMap, isFront, fabric) {
       .replace("#include <common>", "#include <common>\nuniform sampler2D armMap;\nuniform vec3 armFabric;")
       .replace("#include <map_fragment>", `#include <map_fragment>
         float armM = texture2D(armMap, vMapUv).r;
-        ${isFront ? "if (armM > 0.25) discard;" : `if (armM > 0.75) discard;
-        diffuseColor.rgb = mix(diffuseColor.rgb, armFabric, smoothstep(0.2, 0.4, armM));`}`);
+        float armShade = dot(diffuseColor.rgb, vec3(0.299, 0.587, 0.114)) / ${CREAM_LUM.toFixed(4)};
+        diffuseColor.rgb = mix(diffuseColor.rgb, armFabric * armShade, armM);`);
   };
-  mat.customProgramCacheKey = () => (isFront ? "removeArmsFront" : "removeArmsBack");
-}
-
-// 布料的平均颜色：正面贴图里不是手臂的像素取平均（缩小到 64 像素宽算，很快）
-function fabricColor(map, armMap) {
-  const px = img => {
-    const w = 64, h = Math.max(1, Math.round(64 * img.height / img.width));
-    const cv = document.createElement("canvas"); cv.width = w; cv.height = h;
-    const g = cv.getContext("2d"); g.drawImage(img, 0, 0, w, h);
-    return g.getImageData(0, 0, w, h).data;
-  };
-  const c = new THREE.Color(0.2, 0.2, 0.25);
-  if (!map || !map.image) return c;
-  const t = px(map.image), m = px(armMap.image);
-  let r = 0, gg = 0, b = 0, n = 0;
-  for (let i = 0; i < t.length; i += 4) {
-    if (m[i] > 40) continue;
-    r += t[i]; gg += t[i + 1]; b += t[i + 2]; n++;
-  }
-  if (n) c.setRGB(r / n / 255 * 0.85, gg / n / 255 * 0.85, b / n / 255 * 0.85, THREE.SRGBColorSpace);   // 里侧略暗一点
-  return c;
+  mat.customProgramCacheKey = () => "armsToFabric";
 }
 
 function undress(p) {

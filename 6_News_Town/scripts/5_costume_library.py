@@ -150,32 +150,8 @@ def paint(met_id, colors, handwriting, front_file, back_file, grid_file, arm_fil
     R._paint(d["mask"], d["L"], colors, handwriting, front_file, arm)
     R._paint(d["mask"], d["Lb"], colors, handwriting, back_file, arm)
     if arm_file and arm is not None and arm.any():
-        Image.fromarray(arm_map(d["mask"], arm)).save(arm_file)
-
-
-def arm_map(mask, arm):
-    """手臂位置图（黑白 PNG，给网页试衣间）：0 = 不是手臂；255 = 垂在身体旁边的手臂；128 = 搭在布料前面的手。
-    先把认出的手臂往外扩 6 像素、往下延长自身高度的 30%（手掌在阴影里颜色深，认手臂时常漏掉）。
-    分旁边 / 前面：同一横排里，手臂在布料（去掉手臂、再去掉细条残边）最左、最右之间 → 前面
-    （挖掉正面后背面那里得补成布料，不然是窟窿）；在外面 → 旁边（正面、背面一起挖掉，整条手臂就没了）"""
-    from scipy import ndimage as nd
-    lab, _ = nd.label(arm)
-    grown = nd.binary_dilation(arm, iterations=6)
-    for sl in nd.find_objects(lab):
-        y0, y1, x0, x1 = sl[0].start, sl[0].stop, sl[1].start, sl[1].stop
-        grown[y1:y1 + int(0.3 * (y1 - y0)), max(0, x0 - 6):x1 + 6] = True
-    grown &= mask
-    body = nd.binary_opening(mask & ~grown, np.ones((9, 9)))
-    out = np.zeros(mask.shape, np.uint8)
-    for y in np.where(grown.any(1))[0]:
-        xs = np.where(body[y])[0]
-        row = grown[y]
-        out[y, row] = 255
-        if len(xs):
-            inside = np.zeros_like(row)
-            inside[xs.min():xs.max() + 1] = True
-            out[y, row & inside] = 128
-    return out
+        Image.fromarray((arm * 255).astype(np.uint8)).save(arm_file)
+    np.savez_compressed(grid_file, z=d["z"], zb=d["zb"], mask=d["mask_grid"], px=d["px"])
 
 
 def main():
