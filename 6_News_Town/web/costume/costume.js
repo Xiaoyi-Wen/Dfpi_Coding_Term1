@@ -1,0 +1,454 @@
+// 服装店 · Headline Couture（网页站点模块）
+// ------------------------------------------------------------
+// 袋里每篇新闻 → 一件 Met 服装部的真实古董裙（按"模糊/强化词密度"排名配膨胀度排名同样位置的那件），
+// 按新闻配图的颜色重新染色、印上句子的笔迹，做成照片浮雕（后端 costume_backend.py + Blender 导出 costume.glb）。
+//
+// 店里：后墙前一条奶白展台轨道，每件衣服一个人台 + 一张说明牌（Met 名字和年代 · 新闻标题 · 排名 → 膨胀度 · 两种颜色）。
+//   - 一袋最多 8 件，店里排不下 8 个真人大小的人台，所以做成"轨道"：正中那件正对镜头，← → 整排平移换下一件，
+//     移到两边的慢慢淡出。镜头永远正对衣服（浮雕斜着看会露出薄边，偏角要 ≤ 15°）。
+//   - 进店马上有人台和说明牌（后端 start() 先写 garments.json，不用等 Blender）；后墙上一块进度牌；
+//     Blender 做好后衣服从上面轻轻落到人台上。
+//   - E（或点正中那件）拉近看；再按 E 退回。点旁边那件 = 把它移到正中。
+// 颜色、字体、材质都从 ../lib/town_style.js 拿（服装店主色：粉 S.SHOP.boutique）；左右对称。
+//
+// 用法（小镇网页里）：
+//   import { makeCostumeShop } from "./costume/costume.js";
+//   const boutique = makeCostumeShop({ getBag: () => bag.ids });
+//   facade.group.add(boutique.group);           // 原点 = 店面正面底边正中，正面朝 +z，店内在 z < 0 一侧
+//   boutique.bind(renderer.domElement, camera);  // 可选：能用鼠标点衣服
+//   stations.push(boutique);                     // 它本身就是一个站点对象（字段名按 street/third_person.js）
+//   每一帧：boutique.update(秒数)
+//
+// 站点对象：{ id: "boutique", label, prompt, radius, needsBag, stayOnMove, group, point(), shot(camera), start(bag),
+//            stop(), done(), update(dt), status(), help(), bind(dom, camera) }
+//   start(bag)：POST /api/costume/start → 每秒 GET /api/costume/status/<key>；
+//               files 一开始就有 garments.json（人台和说明牌），做好后多了 costume.glb、shop.png。
+// costume.glb 里每件衣服是一个网格（名字 garment_<k>，userData 有 news_id、garment_id），顺序和 garments.json 一样；
+//   单位米，y 朝上，正面朝 +z。导出时排成一排，这里把每件挪回自己的原点再摆到人台上。
+// 尺寸（米）：店内 6.4 宽 × 5.6 深 × 3.6 高（放进街道 7 × 6 的店面盒子里）。
+
+import * as THREE from "three";
+import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
+import * as S from "../lib/town_style.js";
+
+const ROOM = { w: 6.4, d: 5.6, h: 3.6, z0: -0.25 };          // 店内：x ∈ ±w/2，z ∈ [z0 - d, z0]
+const RAIL = { z: -3.9, step: 1.6, fade: [2.1, 3.0] };       // 展台轨道：人台间距；|x| 超过 fade[0] 开始淡出，到 fade[1] 看不见
+const PLINTH = { w: 1.05, h: 0.3, d: 0.8 };                  // 每件衣服的奶白展台
+const GAP = 0.12, GARMENT_H = 1.35;                          // 下摆离展台面 / 衣服从肩到下摆（和 Blender 一样）
+const C = { cream: S.css(S.PALETTE.cream), ink: S.css(S.PALETTE.ink), pink: S.css(S.SHOP.boutique), faint: "#8A8FA3" };
+
+export function makeCostumeShop({ api = "/api/costume", getBag = null, fetchJSON = defaultFetch } = {}) {
+  const group = new THREE.Group();
+  group.name = "Boutique";
+  buildRoom(group);
+  const board = makeBoard();
+  board.mesh.position.set(0, 2.78, ROOM.z0 - ROOM.d + 0.06);
+  group.add(board.mesh);
+  const rail = new THREE.Group();                                // 整排人台（左右平移）
+  rail.position.z = RAIL.z;
+  group.add(rail);
+
+  // 状态
+  let state = "idle";            // 后端：idle / queued / running / loading / done / error
+  let info = {};
+  let key = null, bagKey = "", poll = null;
+  let items = [];                // garments.json：每篇新闻配到的衣服
+  let slots = [];                // 每件一个：{ group, tag, garment, dropT }
+  let cur = 0, railX = 0;        // 正中是第几件；轨道当前位置（缓动）
+  let close = false;             // E：拉近看正中那件
+  let active = false, startedAt = 0, earlyLoading = false, model = null;
+  let camRef = null;
+  const shotObj = { position: new THREE.Vector3(), lookAt: new THREE.Vector3() };
+  const loader = new GLTFLoader();
+  const redraw = () => board.draw(state, info, items.length);
+  redraw();
+
+  async function check() {
+    try { await apply(await fetchJSON(`${api}/status/${key}`)); } catch (e) { fail(e); }
+  }
+  async function apply(r) {
+    info = r;
+    const files = r.files || [];
+    if (!items.length && !earlyLoading && files.some(f => f.endsWith("garments.json"))) await loadEarly(files);
+    if (r.state === "done") {
+      stopPolling();
+      if (!model && state !== "loading") await loadGarments(files);
+      return;
+    }
+    if (r.state === "error") { stopPolling(); state = "error"; redraw(); return; }
+    state = r.state === "running" ? "running" : "queued";
+    redraw();
+  }
+
+  // 人台 + 说明牌：不用等 Blender
+  async function loadEarly(files) {
+    earlyLoading = true;
+    try {
+      items = await fetchJSON(files.find(f => f.endsWith("garments.json")));
+      buildSlots();
+      redraw();
+    } catch (e) { fail(e); }
+    earlyLoading = false;
+  }
+
+  async function loadGarments(files) {
+    state = "loading"; redraw();
+    try {
+      const gltf = await loader.loadAsync(files.find(f => f.endsWith("costume.glb")));
+      model = gltf.scene;
+      const meshes = [];
+      model.traverse(o => { if (o.isMesh) meshes.push(o); });
+      // 同一件衣服的正面、背面两个材质会被拆成同一个节点下的两个网格：按 garment_<k> 节点分组
+      const byK = new Map();
+      for (const m of meshes) {
+        let n = m; while (n && !/^garment_\d+/.test(n.name)) n = n.parent;
+        const k = n ? +n.name.match(/^garment_(\d+)/)[1] : 0;
+        if (!byK.has(k)) byK.set(k, []);
+        byK.get(k).push(m);
+      }
+      for (const [k, parts] of byK) {
+        const slot = slots[k];
+        if (!slot) continue;
+        const g = new THREE.Group();
+        for (const m of parts) {
+          m.updateWorldMatrix(true, false);
+          const geo = m.geometry.clone().applyMatrix4(m.matrixWorld);
+          const mats = (Array.isArray(m.material) ? m.material : [m.material]).map(x => {
+            const c = x.clone(); c.roughness = 0.92; c.metalness = 0; return c;   // 哑光布料
+          });
+          const mesh = new THREE.Mesh(geo, mats.length > 1 ? mats : mats[0]);
+          mesh.castShadow = mesh.receiveShadow = true;
+          g.add(mesh);
+        }
+        // 挪回自己的原点：左右、前后居中，下摆在 y = 0
+        const box = new THREE.Box3().setFromObject(g), c = box.getCenter(new THREE.Vector3());
+        for (const mesh of g.children) mesh.geometry.translate(-c.x, -box.min.y, -c.z);
+        slot.setGarment(g, box.max.y - box.min.y);
+      }
+      state = "done"; redraw();
+    } catch (e) { fail(e); }
+  }
+
+  function buildSlots() {
+    rail.clear();
+    slots = items.map((it, k) => {
+      const s = makeSlot(it, k, items.length);
+      s.group.position.x = k * RAIL.step;
+      rail.add(s.group);
+      return s;
+    });
+    cur = Math.min(cur, Math.max(0, slots.length - 1));
+    if (!slots.length) cur = 0;
+  }
+
+  function fail(e) {
+    console.error("[服装店]", e);
+    stopPolling();
+    state = "error"; info = { error: String(e && e.message || e) };
+    redraw();
+  }
+  function stopPolling() { if (poll) { clearInterval(poll); poll = null; } }
+
+  // ---------- 镜头 ----------
+  function frame(targetLocal, w, h, dir) {                      // 按镜头视角，框住 w × h 米
+    const cam = camRef;
+    const vf = THREE.MathUtils.degToRad(cam ? cam.fov : 50), aspect = cam ? cam.aspect : 16 / 9;
+    const hf = 2 * Math.atan(Math.tan(vf / 2) * aspect);
+    const dist = Math.max(w / 2 / Math.tan(hf / 2), h / 2 / Math.tan(vf / 2));
+    group.updateWorldMatrix(true, true);
+    shotObj.position.copy(targetLocal).addScaledVector(dir.clone().normalize(), dist).applyMatrix4(group.matrixWorld);
+    shotObj.lookAt.copy(targetLocal).applyMatrix4(group.matrixWorld);
+  }
+  function updateShot() {
+    const top = PLINTH.h + GAP + GARMENT_H;
+    if (close) frame(new THREE.Vector3(0, 1.08, RAIL.z + 0.2), 1.5, 2.5, new THREE.Vector3(0, 0.12, 1));   // 连同展台正面的说明牌
+    else frame(new THREE.Vector3(0, top / 2 + 0.25, RAIL.z), 4.6, 2.9, new THREE.Vector3(0, 0.18, 1));
+  }
+  function go(k) {
+    if (!slots.length) return;
+    cur = Math.max(0, Math.min(slots.length - 1, k));
+  }
+  function toggleClose() { close = !close; updateShot(); }
+
+  // ---------- 键盘、鼠标 ----------
+  addEventListener("keydown", (e) => {
+    if (!active) return;
+    if (e.target && e.target.closest && e.target.closest("input, textarea")) return;
+    const k = e.key.toLowerCase();
+    if ((k === "e" || k === "enter") && !e.repeat && performance.now() - startedAt > 300) toggleClose();   // 进店那一下 E 不算
+    if (k === "arrowright" || k === "d") go(cur + 1);
+    if (k === "arrowleft" || k === "a") go(cur - 1);
+  });
+  const ray = new THREE.Raycaster();
+  function bind(dom, camera) {
+    camRef = camRef || camera;
+    dom.addEventListener("click", (e) => {
+      if (!active || !slots.length) return;
+      const r = dom.getBoundingClientRect();
+      ray.setFromCamera(new THREE.Vector2(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1), camera);
+      const hit = ray.intersectObjects(slots.map(s => s.group), true)[0];
+      if (!hit) return;
+      const k = slots.findIndex(s => { let o = hit.object; while (o) { if (o === s.group) return true; o = o.parent; } return false; });
+      if (k === cur) toggleClose(); else go(k);
+    });
+  }
+
+  const station = {
+    id: "boutique", label: "Headline Couture", prompt: "Press E · enter the boutique",
+    radius: 1.8, group, needsBag: true, stayOnMove: true,
+    // 店门口的地面（店面正前方 1.4 m），小人走进这个半径就提示按 E
+    point() { group.updateWorldMatrix(true, false); return new THREE.Vector3(0, 0, 1.4).applyMatrix4(group.matrixWorld).setY(0); },
+    shot(camera) { if (camera) camRef = camera; updateShot(); return shotObj; },
+    async start(bag) {
+      active = true; startedAt = performance.now();
+      close = false; updateShot();
+      const ids = (bag || (getBag && getBag()) || []).map(String);
+      const k = [...ids].sort().join(",");
+      if (k === bagKey && (state === "done" || poll || state === "loading")) return;   // 同一袋：做好了就不重做，正在查就接着查
+      stopPolling();
+      bagKey = k; key = null; items = []; model = null; cur = 0; railX = 0;
+      rail.clear(); slots = [];
+      if (ids.length < 1) { state = "error"; info = { error: "Your bag is empty — pick some papers at the kiosk first." }; redraw(); return; }
+      state = "queued"; info = { n: ids.length }; redraw();
+      try {
+        const r = await fetchJSON(`${api}/start`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ids }) });
+        if (r.ok === false) throw new Error(r.error || "start failed");
+        key = r.key;
+        await apply(r);
+        if (!model && state !== "loading" && state !== "error") poll = setInterval(check, 1000);
+      } catch (e) { fail(e); }
+    },
+    stop() { active = false; stopPolling(); },                   // 离开：停止查询（下次进店接着查）
+    done() { return false; },                                    // 不自动离开：看够了按 Esc
+    update(dt) {
+      railX += (cur * RAIL.step - railX) * Math.min(1, dt * 5);
+      rail.position.x = -railX;
+      for (const s of slots) s.update(dt, s.group.position.x - railX);
+    },
+    status() { return { state, key, info, items: items.length, cur, close, garments: slots.filter(s => s.garment).length }; },
+    help() {                                                     // 几条提示用 " | " 分开（网页会把连续空格并成一个）
+      const nav = slots.length > 1 ? `← →: ${cur + 1} of ${slots.length} | ` : "";
+      if (!slots.length) return state === "error" ? "Esc: leave" : "Opening the atelier… | Esc: leave";
+      return nav + (close ? "E: step back" : "E: look closer") + " | Esc: leave";
+    },
+    bind,
+  };
+  return station;
+}
+
+async function defaultFetch(url, opts) {
+  const r = await fetch(url, opts);
+  if (!r.ok) throw new Error(`${url} → HTTP ${r.status}`);
+  return r.json();
+}
+
+// ---------------- 一件衣服的位置：展台 + 人台 + 说明牌 ----------------
+function makeSlot(it, k, n) {
+  const group = new THREE.Group();
+  const mats = [];                                               // 这件的所有材质（淡出时一起改透明度）
+  const own = (m) => { const c = m.clone(); mats.push(c); return c; };
+  const add = (geo, m, x, y, z) => {
+    const mesh = new THREE.Mesh(geo, m); mesh.position.set(x, y, z);
+    mesh.castShadow = mesh.receiveShadow = true; group.add(mesh); return mesh;
+  };
+  const cream = own(S.mat.pedestal()), trim = own(S.mat.trim()), navy = own(S.mat.ink());
+  add(new THREE.BoxGeometry(PLINTH.w, PLINTH.h - 0.04, PLINTH.d), cream, 0, (PLINTH.h - 0.04) / 2, 0);
+  add(new THREE.BoxGeometry(PLINTH.w + 0.06, 0.04, PLINTH.d + 0.06), trim, 0, PLINTH.h - 0.02, 0);
+  // 人台：细支架 + 脖子 + 头（和 Blender 渲染图一样；衣服还没到时先空着站在那里）
+  const top = PLINTH.h + GAP + GARMENT_H;
+  const pole = add(new THREE.CylinderGeometry(0.012, 0.012, 1, 12), navy, 0, 0, 0);
+  const neck = add(new THREE.CylinderGeometry(0.055, 0.055, 0.16, 24), cream, 0, 0, 0);
+  const head = add(new THREE.SphereGeometry(0.1, 32, 16), cream, 0, 0, 0);
+  head.scale.set(0.85, 1.15, 0.95);
+  const form = add(new THREE.CylinderGeometry(0.13, 0.17, 0.5, 24), trim, 0, 0, 0);   // 没衣服时的人台身子
+  function setTop(t) {                                           // 衣服的肩膀高度 → 摆好支架、脖子、头
+    pole.scale.y = t - PLINTH.h - 0.25; pole.position.y = PLINTH.h + pole.scale.y / 2;
+    neck.position.y = t + 0.05; head.position.y = t + 0.2;
+    form.position.y = t - 0.25;
+  }
+  setTop(top);
+
+  // 说明牌：贴在展台正面
+  const tag = makeCanvasCard(0.96, 0.24, 1100);
+  tag.mesh.position.set(0, PLINTH.h / 2 - 0.02, PLINTH.d / 2 + 0.004);
+  tag.mesh.rotation.x = -0.05;
+  group.add(tag.mesh);
+  mats.push(...tag.mesh.material);
+  tag.draw((g, W, H) => {
+    g.fillStyle = C.cream; g.fillRect(0, 0, W, H);
+    g.strokeStyle = C.ink; g.lineWidth = 4; g.strokeRect(8, 8, W - 16, H - 16);
+    g.fillStyle = C.ink; g.textAlign = "left";
+    g.font = `46px ${S.FONT.display}`;
+    g.fillText(clip(g, `${it.garment_name}, ${it.garment_date}`, W - 250), 30, 66);
+    g.textAlign = "right"; g.font = `italic 28px ${S.FONT.text}`; g.fillStyle = C.faint;
+    g.fillText(`No. ${k + 1} of ${n}`, W - 30, 62);
+    g.textAlign = "left"; g.fillStyle = C.ink; g.font = `italic 30px ${S.FONT.text}`;
+    g.fillText(clip(g, `“${it.title}”`, W - 60), 30, 128);
+    g.font = `28px ${S.FONT.text}`;
+    const line = `hedging ${Math.round(it.hedge_rank * 100)}% of stories  →  fullness ${it.bulge.toFixed(2)} (hem ÷ height)`;
+    g.fillText(clip(g, line, W - 200), 30, 200);
+    (it.colors || []).slice(0, 2).forEach((c, i) => {             // 两种颜色：布料、印花
+      g.fillStyle = c; g.fillRect(W - 150 + i * 62, 168, 48, 40);
+      g.strokeStyle = C.ink; g.lineWidth = 2; g.strokeRect(W - 150 + i * 62, 168, 48, 40);
+    });
+  });
+
+  let garment = null, dropT = -1, alpha = 1;
+  return {
+    group, tag,
+    get garment() { return garment; },
+    setGarment(g, height) {
+      garment = g;
+      for (const m of g.children) for (const x of [].concat(m.material)) mats.push(x);
+      g.position.y = PLINTH.h + GAP;
+      group.add(g);
+      setTop(PLINTH.h + GAP + height);
+      form.visible = false;
+      dropT = 0;
+      setAlpha(alpha, true);
+    },
+    update(dt, x) {
+      // 移到两边慢慢淡出
+      const ax = Math.abs(x), [f0, f1] = RAIL.fade;
+      setAlpha(ax <= f0 ? 1 : Math.max(0, 1 - (ax - f0) / (f1 - f0)));
+      if (dropT >= 0 && garment) {                               // 做好了：从上面轻轻落到人台上
+        dropT = Math.min(1, dropT + dt / 0.9);
+        garment.position.y = PLINTH.h + GAP + Math.pow(1 - dropT, 3) * 0.6;
+        if (dropT >= 1) dropT = -1;
+      }
+    },
+  };
+  function setAlpha(a, force = false) {
+    if (!force && Math.abs(a - alpha) < 0.003) return;
+    alpha = a;
+    group.visible = a > 0.01;
+    for (const m of mats) {
+      m.transparent = a < 0.999; m.opacity = a; m.depthWrite = a > 0.5;
+      m.needsUpdate = true;
+    }
+  }
+}
+
+// ---------------- 店内：墙、地面、灯 ----------------
+function addMesh(g, geo, m, x, y, z, { shadow = true } = {}) {
+  const mesh = new THREE.Mesh(geo, m); mesh.position.set(x, y, z);
+  mesh.castShadow = shadow; mesh.receiveShadow = true; g.add(mesh); return mesh;
+}
+
+function buildRoom(g) {
+  const wall = S.mat.wall(S.SHOP.boutique), trim = S.mat.trim();
+  const add = (...a) => addMesh(g, ...a);
+  const { w, d, h, z0 } = ROOM, zc = z0 - d / 2, zb = z0 - d;
+
+  // 地面：奶白 + 粉色人字纹木地板的感觉（canvas 画的斜条）
+  const floor = new THREE.Mesh(new THREE.PlaneGeometry(w, d), new THREE.MeshStandardMaterial({ map: herringbone(w, d), roughness: 0.9 }));
+  floor.rotation.x = -Math.PI / 2; floor.position.set(0, 0.005, zc); floor.receiveShadow = true; g.add(floor);
+  // 后墙、两侧墙、天花板
+  add(new THREE.BoxGeometry(w, h, 0.1), wall, 0, h / 2, zb - 0.05);
+  for (const sx of [-1, 1]) add(new THREE.BoxGeometry(0.1, h, d), wall, sx * (w / 2 + 0.05), h / 2, zc);
+  add(new THREE.BoxGeometry(w, 0.1, d), trim, 0, h + 0.05, zc, { shadow: false });
+  // 墙裙（奶白，0.9 m 高）+ 顶上一圈线脚
+  add(new THREE.BoxGeometry(w, 0.9, 0.04), trim, 0, 0.45, zb + 0.02);
+  add(new THREE.BoxGeometry(w, 0.12, 0.1), trim, 0, h - 0.06, zb + 0.05);
+  for (const sx of [-1, 1]) {
+    add(new THREE.BoxGeometry(0.04, 0.9, d), trim, sx * (w / 2 - 0.02), 0.45, zc);
+    add(new THREE.BoxGeometry(0.1, 0.12, d), trim, sx * (w / 2 - 0.05), h - 0.06, zc);
+  }
+  // 后墙：一条贯穿的奶白展台轨道（人台站在上面的小展台沿着它平移）
+  add(new THREE.BoxGeometry(w - 0.2, 0.1, PLINTH.d + 0.5), trim, 0, 0.05, RAIL.z);
+  // 后墙左右对称：两面拱顶镜子（奶白框）+ 两盏壁灯
+  for (const sx of [-1, 1]) {
+    const x = sx * 2.35;
+    const arch = new THREE.Shape();
+    arch.moveTo(-0.42, 0); arch.lineTo(0.42, 0); arch.lineTo(0.42, 1.3);
+    arch.absarc(0, 1.3, 0.42, 0, Math.PI, false); arch.lineTo(-0.42, 0);
+    const frame = new THREE.Mesh(new THREE.ExtrudeGeometry(arch, { depth: 0.05, bevelEnabled: false }), trim);
+    frame.position.set(x, 1.0, zb + 0.01); frame.castShadow = frame.receiveShadow = true; g.add(frame);
+    const glassShape = new THREE.Shape();
+    glassShape.moveTo(-0.34, 0.08); glassShape.lineTo(0.34, 0.08); glassShape.lineTo(0.34, 1.3);
+    glassShape.absarc(0, 1.3, 0.34, 0, Math.PI, false); glassShape.lineTo(-0.34, 0.08);
+    const mirror = new THREE.Mesh(new THREE.ShapeGeometry(glassShape, 24),
+      new THREE.MeshStandardMaterial({ color: 0xD9CFC9, roughness: 0.2, metalness: 0.35 }));
+    mirror.position.set(x, 1.0, zb + 0.065); g.add(mirror);
+    add(new THREE.SphereGeometry(0.1, 24, 16), new THREE.MeshStandardMaterial({ color: S.PALETTE.cream, emissive: S.PALETTE.cream, emissiveIntensity: 0.35, roughness: 0.6 }), sx * 1.45, 2.3, zb + 0.16, { shadow: false });
+    add(new THREE.CylinderGeometry(0.02, 0.02, 0.14, 8), S.mat.brass(), sx * 1.45, 2.3, zb + 0.07).rotation.x = Math.PI / 2;
+  }
+  // 店内的柔光：天花板正中一盏不投影子的点光 + 一盏照展台的柔和聚光
+  const room = new THREE.PointLight(0xFFF1E0, 6, 9, 1.5); room.position.set(0, h - 0.4, zc); g.add(room);
+  const spot = new THREE.SpotLight(0xFFF4EA, 10, 9, THREE.MathUtils.degToRad(42), 0.8, 1.5);
+  spot.position.set(0, h - 0.2, RAIL.z + 2.4); spot.target.position.set(0, 1.0, RAIL.z);
+  g.add(spot, spot.target);
+}
+
+function herringbone(w, d) {
+  const px = 128, W = Math.round(w * px), H = Math.round(d * px);
+  const cv = document.createElement("canvas"); cv.width = W; cv.height = H;
+  const g = cv.getContext("2d");
+  g.fillStyle = C.cream; g.fillRect(0, 0, W, H);
+  const L = 0.45 * px, T = 0.11 * px;                           // 一块板 45 × 11 cm
+  g.strokeStyle = "rgba(46,58,89,0.10)"; g.lineWidth = 2;
+  for (let y = -L; y < H + L; y += T * 2) {
+    for (let x = -L; x < W + L; x += L) {
+      for (const [dx, a] of [[0, 1], [L / 2, -1]]) {
+        g.save(); g.translate(x + dx, y); g.rotate(a * Math.PI / 4);
+        g.fillStyle = (Math.round(x / L + y / T) & 1) ? "rgba(232,165,165,0.16)" : "rgba(232,165,165,0.06)";
+        g.fillRect(0, 0, L, T); g.strokeRect(0, 0, L, T);
+        g.restore();
+      }
+    }
+  }
+  const t = new THREE.CanvasTexture(cv);
+  t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8;
+  return t;
+}
+
+// 后墙上的进度牌："Headline Couture · atelier" + 状态 + 进度条
+function makeBoard() {
+  const card = makeCanvasCard(1.7, 0.42, 600);
+  return {
+    mesh: card.mesh,
+    draw(state, info, n) {
+      card.draw((g, W, H) => {
+        g.fillStyle = C.cream; g.fillRect(0, 0, W, H);
+        g.strokeStyle = C.ink; g.lineWidth = 6; g.strokeRect(10, 10, W - 20, H - 20);
+        g.lineWidth = 2; g.strokeRect(20, 20, W - 40, H - 40);
+        g.fillStyle = C.ink; g.textAlign = "center";
+        g.font = `66px ${S.FONT.display}`; g.fillText("Headline Couture", W / 2, 92);
+        g.font = `italic 30px ${S.FONT.text}`;
+        let line = "Today's news, cut from the Met's costume archive";
+        if (state === "queued") line = info.position ? `Waiting for the tailor · number ${info.position} in line` : "Waiting for the tailor…";
+        else if (state === "running") line = `Sewing your ${n || ""} garments · ${info.step || "…"}`;
+        else if (state === "loading") line = "Dressing the mannequins…";
+        else if (state === "done") line = `Your collection · ${n} garments`;
+        else if (state === "error") line = clip(g, `Atelier trouble: ${info.error || ""}`, W - 80);
+        g.fillText(line, W / 2, 150);
+        if (state === "queued" || state === "running" || state === "loading") {
+          const p = state === "loading" ? 1 : state === "running" ? Math.max(0.05, Math.min(1, info.progress || 0)) : 0.02;
+          const bx = 160, bw = W - 320, by = 186;
+          g.strokeStyle = C.ink; g.lineWidth = 3; g.strokeRect(bx, by, bw, 26);
+          g.fillStyle = C.pink; g.fillRect(bx + 4, by + 4, (bw - 8) * p, 18);
+        }
+      });
+    },
+  };
+}
+
+// 一张画在 canvas 上的卡片：w × h 米，pxPerM 像素 / 米；draw((ctx, W, H) => ...) 重画
+function makeCanvasCard(w, h, pxPerM) {
+  const W = Math.round(w * pxPerM), H = Math.round(h * pxPerM);
+  const cv = document.createElement("canvas"); cv.width = W; cv.height = H;
+  const g = cv.getContext("2d");
+  const tex = new THREE.CanvasTexture(cv);
+  tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 8;
+  const edge = S.mat.ink().clone();
+  const mesh = new THREE.Mesh(new THREE.BoxGeometry(w, h, 0.006), [edge, edge, edge, edge, new THREE.MeshStandardMaterial({ map: tex, roughness: 0.85 }), edge]);
+  mesh.castShadow = true;
+  return { mesh, draw(fn) { fn(g, W, H); tex.needsUpdate = true; } };
+}
+
+function clip(g, text, maxW) {
+  text = String(text || "");
+  if (g.measureText(text).width <= maxW) return text;
+  while (text.length > 3 && g.measureText(text + "…").width > maxW) text = text.slice(0, -1);
+  return text + "…";
+}

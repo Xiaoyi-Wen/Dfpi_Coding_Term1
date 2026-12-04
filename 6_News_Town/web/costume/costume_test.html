@@ -1,0 +1,113 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>News Town · Boutique test</title>
+<style>
+  :root { --apricot: #F6E7DC; --cream: #F4EBDD; --ink: #2E3A59; --pink: #E8A5A5; }
+  html, body { margin: 0; height: 100%; background: var(--apricot); overflow: hidden;
+               font-family: Georgia, "Times New Roman", serif; color: var(--ink); }
+  canvas { display: block; }
+  #hud { position: fixed; left: 16px; top: 16px; font-size: 14px; line-height: 1.5;
+         background: var(--cream); border: 2px solid var(--ink); outline: 1px solid var(--ink); outline-offset: 3px;
+         padding: 10px 14px; max-width: 48ch; }
+  #hud b { font-weight: normal; text-decoration: underline; text-decoration-color: var(--pink); text-decoration-thickness: 3px; }
+  button { margin-top: 8px; font: inherit; padding: 4px 12px; cursor: pointer; background: var(--pink);
+           color: var(--ink); border: 1.5px solid var(--ink); }
+</style>
+<!-- three.js 用项目 5 那份 r170；GLTFLoader 用 web/lib/addons/ 里 r170 的官方文件（小镇街道放的）。
+     从 server.py 打开：http://localhost:5080/6_News_Town/web/costume/costume_test.html -->
+<script type="importmap">{"imports": {
+  "three": "../../../5_News_Dance/web/three.module.min.js",
+  "three/addons/": "../lib/addons/"
+}}</script>
+</head>
+<body>
+<div id="hud">
+  <div>服装店测试 · 打开页面 = 进店。<b>← →</b>（或 A / D、点旁边那件）= 换一件到正中；<b>E</b>（或点正中那件）= 拉近看 / 退回。
+  机位 <b>1</b> 跟着服装店的机位 · <b>2</b> 从店外正面看整个店内。<br>
+  默认用<b>模拟后端</b>：排队 2 秒 → 制作 6 秒 → 读 <code>raw/costume/&lt;key&gt;/</code> 里已做好的衣服（<code>?key=</code> 指定）。<br>
+  <code>?api=/api/costume</code> 改用真的 server.py（<code>?ids=</code> 逗号分开的新闻编号）；<code>?facade=0</code> 去掉街道的店面盒子。</div>
+  <div id="st">loading…</div>
+  <div id="help"></div>
+  <button id="go">Re-enter</button> <button id="stop">Leave</button>
+</div>
+<script type="module">
+import * as THREE from "three";
+import * as S from "../lib/town_style.js";
+import { makeFacade } from "../street/buildings.js";
+import { makeCostumeShop } from "./costume.js";
+
+const q = new URLSearchParams(location.search);
+const SAMPLE = q.get("key") || "e54ae46426";            // 今日 3 篇（已做好）；8 件的例子：6548e63982
+const BAG = (q.get("ids") || "3194696,3194381,3194462").split(",");
+
+// 模拟后端：返回的字段和 server.py 约定的一样（backend.md 第 4 节）
+function mockFetch() {
+  let t0 = null;
+  const dir = `/6_News_Town/raw/costume/${SAMPLE}/`;
+  return async (url, opts) => {
+    const early = [dir + "garments.json"];                                  // 进店马上就有：人台和说明牌
+    if (url.endsWith("/start")) { t0 = performance.now(); return { ok: true, key: SAMPLE, state: "queued", position: 1, files: early }; }
+    if (url.includes("/status/")) {
+      const s = (performance.now() - t0) / 1000;
+      if (s < 2) return { ok: true, key: SAMPLE, state: "queued", position: 1, files: early };
+      if (s < 8) return { ok: true, key: SAMPLE, state: "running", progress: (s - 2) / 6, step: s < 4 ? "做浮雕" : s < 6 ? "渲染" : "导出模型", files: early };
+      return { ok: true, key: SAMPLE, state: "done", progress: 1, files: ["costume.glb", "shop.png", "garments.json"].map(f => dir + f) };
+    }
+    const r = await fetch(url, opts);                       // garments.json 之类的静态文件
+    if (!r.ok) throw new Error(`${url} → HTTP ${r.status}`);
+    return r.json();
+  };
+}
+
+await S.fontsReady();
+const renderer = S.makeRenderer();
+const scene = new THREE.Scene();
+S.setupScene(scene);
+const camera = S.makeCamera();
+S.onResize(renderer, camera);
+
+const ground = new THREE.Mesh(new THREE.PlaneGeometry(60, 60), S.mat.ground(30, 30));
+ground.rotation.x = -Math.PI / 2; ground.receiveShadow = true; scene.add(ground);
+
+// 和小镇里一样：服装店放进街道的店面（7 × 6 m 的盒子），店面正面朝 +z
+const facade = q.get("facade") === "0" ? { group: new THREE.Group() }
+  : makeFacade({ name: "Headline Couture", sub: "boutique", color: S.SHOP.boutique });
+scene.add(facade.group);
+const shop = makeCostumeShop({
+  api: q.get("api") || "/api/costume",
+  getBag: () => BAG,
+  fetchJSON: q.get("api") ? undefined : mockFetch(),
+});
+facade.group.add(shop.group);
+shop.bind(renderer.domElement, camera);
+
+// 像第三人称那样：进店时拿一次机位对象，之后每帧往它缓动（服装店会随 E 改它）
+let view = 1, shot = shop.shot(camera);
+const camPos = shot.position.clone(), camLook = shot.lookAt.clone();
+addEventListener("keydown", e => { if (e.key === "1" || e.key === "2") view = +e.key; });
+addEventListener("resize", () => { shot = shop.shot(camera); });
+document.getElementById("go").onclick = () => { shop.stop(); shop.start(BAG); };
+document.getElementById("stop").onclick = () => shop.stop();
+shop.start(BAG);
+
+const st = document.getElementById("st"), help = document.getElementById("help");
+const clock = new THREE.Clock();
+renderer.setAnimationLoop(() => {
+  const dt = Math.min(clock.getDelta(), 0.1);
+  shop.update(dt);
+  if (view === 1) { camPos.lerp(shot.position, Math.min(1, dt * 3)); camLook.lerp(shot.lookAt, Math.min(1, dt * 3)); }
+  else { camPos.set(0, 2.2, 3.5); camLook.set(0, 1.3, -3); }
+  camera.position.copy(camPos); camera.lookAt(camLook);
+  const s = shop.status();
+  st.textContent = `state: ${s.state}${s.info && s.info.progress != null ? ` · progress ${Math.round(s.info.progress * 100)}%` : ""} · ${s.items} items · ${s.garments} garments · centre ${s.cur + 1} · ${s.close ? "close" : "wide"} · triangles ${renderer.info.render.triangles}`;
+  help.textContent = shop.help();
+  renderer.render(scene, camera);
+});
+window.__shop = shop;
+window.__renderer = renderer;
+</script>
+</body>
+</html>
