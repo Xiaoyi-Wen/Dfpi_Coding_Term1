@@ -104,7 +104,7 @@ export class Player {
     const crown = new THREE.Mesh(new THREE.SphereGeometry(R, 48, 24, 0, Math.PI * 2, 0, Math.PI * 0.40), hair);
     crown.position.y = y; b.add(crown);
     // 刘海：沿下沿排 7 个圆弧，让它看起来是"一缕一缕"的头发，不是头盔边。
-    // 两头各多一缕（±46°）接到两侧波波头的切口（±58°），否则正面看眼睛外侧、刘海和侧发之间会露出一条头皮
+    // 两头各多一缕（±46°）接到两侧波波头的切口（±52°），否则正面看眼睛外侧、刘海和侧发之间会露出一条头皮
     for (let i = -3; i <= 3; i++) {
       const a = Math.PI / 2 + i * 0.27;                                   // 正面左右各三缕
       const lobe = new THREE.Mesh(new THREE.SphereGeometry(r * 0.17, 16, 12), hair);
@@ -114,8 +114,8 @@ export class Player {
       lobe.lookAt(new THREE.Vector3(lobe.position.x * 2, lobe.position.y, lobe.position.z * 2));
       b.add(lobe);
     }
-    // 两侧和后脑：旋转体（LatheGeometry）做的波波头，垂到下巴以下、发尾往外翘；正面留出脸（±58°）
-    const gap = THREE.MathUtils.degToRad(58);
+    // 两侧和后脑：旋转体（LatheGeometry）做的波波头，垂到下巴以下、发尾往外翘；正面留出脸（±52°）
+    const gap = THREE.MathUtils.degToRad(52);   // 比最外一缕刘海的外沿（约 58°）再往前一点，两者叠住，交界处不露头皮
     const prof = [
       [0.95, 0.31], [0.99, 0.12], [1.01, -0.15], [1.04, -0.45], [1.10, -0.72], [1.17, -0.90],   // 外侧：接住头顶那圈，往下慢慢张开
       [1.15, -0.98], [1.05, -0.96], [0.97, -0.78], [0.93, -0.40], [0.91, 0.31],                // 发尾圆边 → 里侧往回
