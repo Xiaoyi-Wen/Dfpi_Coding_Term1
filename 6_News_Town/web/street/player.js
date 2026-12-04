@@ -121,6 +121,15 @@ export class Player {
     ].map(([k, h]) => new THREE.Vector2(R * k, R * h));
     const bob = new THREE.Mesh(new THREE.LatheGeometry(prof, 48, gap, Math.PI * 2 - 2 * gap), hair);
     bob.position.y = y; b.add(bob);
+    // 封口：旋转体在脸两侧切开的两个断面本来是空的（材质只画外面），从正面看眼睛旁边会露出一条缝。
+    // 用和发型剖面同形状的平片把两个断面封上（挂在 bob 下面，不改 body 的直接子物体，服装店的 undress() 不受影响）
+    const capGeo = new THREE.ShapeGeometry(new THREE.Shape(prof));
+    const capMat = hair.clone(); capMat.side = THREE.DoubleSide;
+    for (const phi of [gap, Math.PI * 2 - gap]) {
+      const cap = new THREE.Mesh(capGeo, capMat);
+      cap.rotation.y = phi - Math.PI / 2;                        // 平片的 x 轴转到旋转体在 phi 处的半径方向
+      bob.add(cap);
+    }
     // 半扎马尾（日式甜美）：把上面一层头发在左后方、靠近头顶处扎成一小撮，
     // 短短的、先往外翘再轻轻下垂；扎头发的地方系薄荷绿蝴蝶结。下面的波波头照样披着。
     const k = r / 0.27;                                          // 按头的大小缩放
