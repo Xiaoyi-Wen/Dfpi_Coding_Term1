@@ -43,6 +43,7 @@ import { ThirdPerson } from "./street/third_person.js";
 import { NewsTV } from "./tv/tv.js";
 import { loadNews, Bag, NewsStand } from "./street/news_stand.js";
 import { makeRestaurant } from "./restaurant/restaurant.js";
+import { makeCostumeShop } from "./costume/costume.js";
 
 await S.fontsReady();
 const renderer = S.makeRenderer();
@@ -73,8 +74,11 @@ catch (e) { console.warn("今日报纸没读到，报刊亭先不能挑新闻：
 // 餐厅（restaurant/restaurant.js）：本身就是站点对象，进店后自己调后端 /api/restaurant（server.py）
 const restaurant = makeRestaurant({ getBag: () => bag.ids });
 restaurant.bind(renderer.domElement, camera);
+// 服装店（costume/costume.js）：同样是站点对象，自己调后端 /api/costume
+const boutique = makeCostumeShop({ getBag: () => bag.ids });
+boutique.bind(renderer.domElement, camera);
 
-const town = buildTown(scene, { tv, news, shopModules: { restaurant },
+const town = buildTown(scene, { tv, news, shopModules: { restaurant, boutique },
   makeStand: model => new NewsStand({ news, bag, model, camera, dom: renderer.domElement }) });
 const stand = town.stand;
 const player = new Player();
@@ -98,6 +102,7 @@ const hud = {
     if (st) this.prompt("");
     // 报刊亭：挑选面板也在右上；各店（needsBag）：店里用不到袋子，还会挡住店里的按钮 → 都先藏起，回到街上再显示
     $("bag").style.display = st && (st.id === "kiosk" || st.needsBag) ? "none" : "block";
+    $("title").style.display = st && (st.id === "kiosk" || st.needsBag) ? "none" : "block";   // 街上的操作说明，店里不适用，还会挡住店里的招牌
   },
 };
 // 右上角的袋子 + 小人报童包上的数字
@@ -117,6 +122,7 @@ renderer.setAnimationLoop(() => {
   tp.update(dt);
   if (tv) tv.update(dt);
   restaurant.update(dt);
+  boutique.update(dt);
   const st = tp.active;                          // 店里有操作提示 help() 的，底部面板每帧显示它
   if (st && st.help) {
     const h = st.help();
@@ -125,7 +131,7 @@ renderer.setAnimationLoop(() => {
   sky.update(dt);
   renderer.render(scene, camera);
 });
-window.__town = { scene, camera, player, tp, town, tv, bag, news, stand, restaurant };
+window.__town = { scene, camera, player, tp, town, tv, bag, news, stand, restaurant, boutique };
 </script>
 </body>
 </html>
