@@ -1,10 +1,11 @@
 // 新闻小镇 · 剧院 News Ball（尽头的剧院，项目 5 改版）
 //
 // 进剧院（按 E）：袋子里的 2–8 篇新闻交给后端 → 每篇一个舞者。
-//   1. 幕布后面准备（Blender 排队 / 渲染，屏幕上显示进度）
-//      等的时候右边摊开每位舞者的简历（resume.js：亮相照片、新闻原文、数值），可以翻页
+//   1. 幕布后面准备（Blender 排队 / 出亮相图，屏幕上显示进度）
 //   2. 一排亮相：舞者静止排成一排（姿势 = 和这篇新闻笔迹最像的那一帧），每人头上一张标签（话题 · 音高、舞种、日期、标题、笔迹）
-//   3. 点「Start the show」（或按 Enter）：Blender 渲染好的整场视频在台口里播放（约 15 秒，带声音）；
+//   3. 点「Start the show」（或按 Enter）：先在右边弹出舞者简历（resume.js：照片、新闻原文、数值）。视频还没做好就边等边看，
+//      做好后底栏提示演出就绪；已经做好就直接提示就绪。用户接着看，或者点 × / 再按一次 → 开演：
+//      Blender 渲染好的整场视频在台口里播放（约 15 秒，带声音）；
 //      报童小人走进观众席，和 NPC 观众一起跟着节拍蹦蹦跳跳；镜头退到观众席后面
 //   4. 演完可以再看一次；按 W A S D / Esc 离开，小人回到剧院门口
 //
@@ -47,7 +48,9 @@ export class Theatre {
     this.audience = []; this.labels = [];
     this.t = 0; this._poll = 0;
     this.video = null;
-    this.resume = new Resume();      // 等 Blender 时右边摊开的舞者简历（resume.js）
+    this.resume = new Resume();      // 进剧院时右边自动摊开的舞者简历（resume.js）
+    // 已经按过开演、演出也就绪时，用户点 × 关掉简历 = 直接看表演
+    this.resume.onHide = () => { if (this.state === "ready" && this.wantPlay) { this.resume.close(); this._play(); } };
     this._buildRoom();
     this._buildAudience();
     this._shot = { position: new THREE.Vector3(), lookAt: new THREE.Vector3() };
@@ -162,6 +165,7 @@ export class Theatre {
   // ---------------------------------------------------------------- 流程
   async start(bag) {
     this.stop(true);
+    this.wantPlay = false;           // 用户按过 "Start the show" 没有（按了才弹简历）
     this.state = "waiting"; this.t = 0;
     this._drawCurtain("News Ball", `${bag.length} dancers are warming up…`);
     this._ui();
@@ -190,10 +194,13 @@ export class Theatre {
     }
     const has = (n) => this.staticKey || this.files.some(u => u.endsWith("/" + n));
     if (!this.show && has("show.json")) this.show = await (await fetch(this._url("show.json"))).json();
-    if (this.show && ["waiting", "lineup"].includes(this.state) && !this.resume.isOpen) this.resume.open(this.show.dancers);
     if (this.state === "waiting" && has("lineup.png") && has("layout.json")) await this._lineup();
     if (has("show.mp4") && (this.state === "lineup" || this.state === "waiting")) {
-      this.state = "ready"; this._ui(); this.resume.setStatus("The show is ready · press Enter");
+      this.state = "ready"; this._ui();
+      if (this.wantPlay) {                                             // 用户已经按过开演、一直在等：
+        this.resume.ready();                                           //   简历开着 → 留着，底栏提示演出就绪
+        if (!this.resume.isOpen) { this.resume.close(); this._play(); }   //   简历已经被关掉 → 直接开演
+      }
     }
   }
 
@@ -221,9 +228,10 @@ export class Theatre {
   async _lineup() {
     this.layout = await (await fetch(this._url("layout.json"))).json();
     await new Promise((ok, bad) => new THREE.TextureLoader().load(this._url("lineup.png"), t => {
-      t.colorSpace = THREE.SRGBColorSpace; this.lineupTex = t; this.screen.material.map = t; this.screen.material.needsUpdate = true;
+      t.colorSpace = THREE.SRGBColorSpace; this.lineupTex = t;
       this.resume.setPhoto(t.image, this.layout); ok();
     }, undefined, bad));
+    this.screen.material.map = this.lineupTex; this.screen.material.needsUpdate = true;
     await S.fontsReady();
     this._makeLabels();
     this.state = "lineup"; this._ui();
@@ -272,7 +280,22 @@ export class Theatre {
   }
   _clearLabels() { for (const m of this.labels) { this.group.remove(m); m.material.map.dispose(); m.material.dispose(); m.geometry.dispose(); } this.labels = []; }
 
+  // 按 "Start the show" / Enter（用户 12-04 定）：
+  //   第一次按 → 先弹出舞者简历。视频还没做好：边等边看（底栏是 Blender 进度），做好后提示就绪；
+  //   视频已经做好：底栏直接提示就绪。就绪后用户可以接着看，或者点 × / 再按一次开演 → 开始表演
   play() {
+    if (this.state === "ended") return this._play();                   // Watch again：直接重看，不再弹简历
+    if (!["lineup", "ready"].includes(this.state) || !this.show) return;
+    if (!this.wantPlay) {
+      this.wantPlay = true;
+      this.resume.offer(this.show.dancers);
+      if (this.state === "ready") this.resume.ready();
+      this._ui(); return;
+    }
+    if (this.state === "ready") { this.resume.close(); this._play(); }
+  }
+
+  _play() {
     if (!["ready", "ended"].includes(this.state)) return;
     if (!this.video) {
       const v = document.createElement("video");
@@ -284,7 +307,6 @@ export class Theatre {
     this.video.play().catch(e => this._fail(e));
     this.screen.material.map = this.videoTex; this.screen.material.needsUpdate = true;
     for (const m of this.labels) m.visible = false;
-    this.resume.close();
     // 报童小人走进观众席第一排正中
     const p = this.player;
     if (p && !this._saved) this._saved = { pos: p.group.position.clone(), rot: p.group.rotation.y, vis: p.group.visible };
@@ -338,9 +360,10 @@ export class Theatre {
     this.ui.style.display = "block";
     const top = ["playing", "ended"].includes(this.state);               // 开演后按钮挪到上方，别挡住第一排正中的小人
     this.ui.style.top = top ? "18px" : ""; this.ui.style.bottom = top ? "" : "28px";
-    const can = ["ready", "ended"].includes(this.state);
+    const can = ["ready", "ended"].includes(this.state) || (this.state === "lineup" && !this.wantPlay);   // 亮相时就能按开演
     this.btn.disabled = !can; this.btn.style.opacity = can ? 1 : 0.5;
-    this.btn.textContent = { waiting: "Preparing the stage…", lineup: "Filming the show…", ready: "Start the show ▶",
+    this.btn.textContent = { waiting: "Preparing the stage…", lineup: this.wantPlay ? "Filming the show…" : "Start the show ▶",
+      ready: this.wantPlay ? "Watch now ▶" : "Start the show ▶",
       playing: "♪ Now dancing", ended: "Watch again ▶", error: "The show is cancelled" }[this.state];
     this.hint.textContent = this.state === "error" ? "Is Blender open? · Esc to leave"
       : can ? "Enter / click to start · W A S D or Esc to leave" : "W A S D or Esc to leave";

@@ -1,18 +1,22 @@
 // 新闻小镇 · 剧院 · 舞者简历
 //
-// 等 Blender 渲染（排队 + 亮相图 + 整场视频，约 1 分多钟）时，屏幕右边摊开一份份"舞者简历"：
+// 用户按 "Start the show" 时，屏幕右边自动摊开一份份"舞者简历"（进剧院时不弹；用户 12-04 定）：
 //   每位舞者一页，像一份真的简历：顶上姓名栏 + 照片，下面用分割线分成几段
 //   （Personal details / Training / Signature & wardrobe / Statement = 新闻原文 / References），
-//   左右箭头或下面的小圆点翻页，右上角 – 收起成一条（不挡舞台），最底下一行显示 Blender 正在做什么。
+//   左右箭头或下面的小圆点翻页，右上角 × 关掉（等待中关掉后右上角留一个 "Read the dancers' résumés" 按钮，可以再打开），
+//   最底下一行显示 Blender 正在做什么。
+// 视频做好后：按钮不再出现；简历如果开着就留着，底栏醒目地提示演出就绪，用户接着看或者点 × 直接看表演。
 // 照片：Blender 第 1 帧亮相图（lineup.png）按 layout.json 里每人的位置裁出来；亮相图出来前先显示"正在拍照"。
 // 数据：show.json 的 dancers（theatre_backend.py 写进去的 text = 新闻原文逐句、link、entity_share、hedge_density）。
 //
 // 用法（theatre.js）：
 //   const r = new Resume();
-//   r.open(show.dancers);          // 有剧本就打开
+//   r.offer(show.dancers);         // 按开演时：自动打开简历（等待中关掉后留一个按钮）
+//   r.onHide = () => {…};          // 用户点 × 关掉时
 //   r.setPhoto(img, layout);       // 亮相图出来后
 //   r.setStatus("Filming · 42%");  // Blender 进度
-//   r.close();                     // 开演 / 离开时
+//   r.ready();                     // 视频做好：按钮收起，开着的简历留着并提示可以开演
+//   r.close();                     // 离开剧院时
 // 颜色、字体只从 lib/town_style.js 取。
 
 import * as S from "../lib/town_style.js";
@@ -32,11 +36,12 @@ const CSS = `
 .nb-resume .bar button { font: 18px/1 ${S.FONT.display}; background: none; border: 1px solid ${INK}; color: ${INK};
   width: 30px; height: 26px; cursor: pointer; padding: 0; }
 .nb-resume .bar button:disabled { opacity: .3; cursor: default; }
-.nb-resume .bar .fold { margin-left: 8px; }
+.nb-resume .bar .x { margin-left: 8px; }
 .nb-resume .bar span { flex: 1; text-align: center; }
-.nb-resume.min { bottom: auto; }                              /* 收起：只剩顶上一条，不挡舞台 */
-.nb-resume.min .page, .nb-resume.min .dots { display: none; }
-.nb-resume.min .bar { border-bottom: 0; }
+.nb-resume-tab { position: fixed; right: 20px; top: 64px; z-index: 19; cursor: pointer; padding: 9px 16px;
+  background: ${CREAM}; color: ${INK}; border: 1px solid ${INK}; box-shadow: 4px 4px 0 rgba(46,58,89,.18);
+  font: 15px/1 ${S.FONT.display}; letter-spacing: .02em; }
+.nb-resume-tab small { display: block; margin-top: 5px; font: 11px/1 ${S.FONT.text}; color: ${WINE}; letter-spacing: .1em; text-transform: uppercase; }
 .nb-resume .page { flex: 1; overflow-y: auto; padding: 16px 20px 8px; }
 .nb-resume .head { display: grid; grid-template-columns: 116px 1fr; gap: 16px; align-items: start; }
 .nb-resume .photo { width: 116px; height: 150px; border: 1px solid ${INK}; padding: 4px; background: #fff; }
@@ -66,11 +71,14 @@ const CSS = `
 .nb-resume .dots b.on { background: ${INK}; }
 .nb-resume .foot { border-top: 3px double ${INK}; padding: 7px 16px; font-size: 12px; display: flex; justify-content: space-between; gap: 8px; }
 .nb-resume .foot span:last-child { color: ${WINE}; white-space: nowrap; }
+.nb-resume .foot.ready { background: ${WINE}; color: ${CREAM}; font: 15px/1.3 ${S.FONT.display}; padding: 10px 16px; }   /* 做好了：醒目提示 */
+.nb-resume .foot.ready span:first-child { display: none; }
+.nb-resume .foot.ready span:last-child { color: ${CREAM}; white-space: normal; }
 `;
 
 export class Resume {
   constructor() {
-    this.el = null; this.dancers = []; this.i = 0; this.photos = new Map(); this.status = "";
+    this.el = null; this.tab = null; this.dancers = []; this.i = 0; this.photos = new Map(); this.status = ""; this.offering = false;
   }
 
   _build() {
@@ -79,30 +87,57 @@ export class Resume {
       const st = document.createElement("style"); st.id = "nb-resume-css"; st.textContent = CSS; document.head.appendChild(st);
     }
     const el = document.createElement("div"); el.className = "nb-resume"; el.style.display = "none";
-    el.innerHTML = `<div class="bar"><button data-k="-1" aria-label="Previous">‹</button><span></span><button data-k="1" aria-label="Next">›</button><button class="fold" aria-label="Fold">–</button></div>
+    el.innerHTML = `<div class="bar"><button data-k="-1" aria-label="Previous">‹</button><span></span><button data-k="1" aria-label="Next">›</button><button class="x" aria-label="Close">×</button></div>
       <div class="page"></div><div class="dots"></div>
       <div class="foot"><span>News Ball · casting file</span><span></span></div>`;
     // 简历上的点击、滚轮不要传给街道（不然会锁鼠标 / 转镜头）
     for (const ev of ["mousedown", "pointerdown", "click", "wheel"]) el.addEventListener(ev, e => e.stopPropagation());
     el.addEventListener("click", e => { if (e.target.closest("button")) e.target.closest("button").blur(); });   // 点完松开焦点：Enter 还是"开演"
-    el.querySelectorAll(".bar button[data-k]").forEach(b => b.addEventListener("click", () => { this.fold(false); this.go(this.i + Number(b.dataset.k)); }));
-    el.querySelector(".bar .fold").addEventListener("click", () => this.fold(!el.classList.contains("min")));
+    el.querySelectorAll(".bar button[data-k]").forEach(b => b.addEventListener("click", () => this.go(this.i + Number(b.dataset.k))));
+    el.querySelector(".bar .x").addEventListener("click", () => this.hide());
     document.body.appendChild(el);
     this.el = el;
+    // 打开简历的按钮（只在等 Blender 时出现）
+    const tab = document.createElement("button"); tab.className = "nb-resume-tab"; tab.style.display = "none";
+    tab.innerHTML = `Read the dancers’ résumés<small>while Blender is filming</small>`;
+    for (const ev of ["mousedown", "pointerdown", "click", "wheel"]) tab.addEventListener(ev, e => e.stopPropagation());
+    tab.addEventListener("click", () => { tab.blur(); this.show(); });
+    document.body.appendChild(tab);
+    this.tab = tab;
   }
 
-  open(dancers) {
+  // 进剧院：自动打开简历；等待中关掉后留一个按钮可以再打开
+  offer(dancers) {
     this._build();
-    this.dancers = dancers; this.i = Math.min(this.i, dancers.length - 1);
+    this.dancers = dancers; this.i = 0; this.offering = true;
+    this.el.querySelector(".foot").classList.remove("ready");
+    this.show();
+  }
+  show() {
+    if (!this.dancers.length) return;
+    this.tab.style.display = "none";
     this.el.style.display = "flex";
     this._render();
   }
-  close() { if (this.el) { this.el.style.display = "none"; this.fold(false); } this.photos.clear(); this.i = 0; }
-  // 收起 / 展开（舞者多时简历会挡住右边几位的亮相）
-  fold(on) {
-    if (!this.el) return;
-    this.el.classList.toggle("min", on);
-    this.el.querySelector(".bar .fold").textContent = on ? "+" : "–";
+  // 用户点 × 关掉：等待中按钮回来，可以再打开
+  hide() {
+    if (this.el) this.el.style.display = "none";
+    if (this.tab) this.tab.style.display = this.offering ? "block" : "none";
+    if (this.onHide) this.onHide();
+  }
+  // 视频做好：按钮不再出现；简历如果开着就留着，底栏醒目提示可以开演
+  ready() {
+    this.offering = false;
+    if (this.tab) this.tab.style.display = "none";
+    this.setStatus("The show is ready · keep reading, or close this file (×) to watch");
+    if (this.el) this.el.querySelector(".foot").classList.add("ready");
+  }
+  // 离开剧院：全部收掉
+  close() {
+    this.offering = false;
+    if (this.el) { this.el.style.display = "none"; this.el.querySelector(".foot").classList.remove("ready"); }
+    if (this.tab) this.tab.style.display = "none";
+    this.photos.clear(); this.i = 0; this.dancers = [];
   }
   get isOpen() { return !!this.el && this.el.style.display !== "none"; }
 
