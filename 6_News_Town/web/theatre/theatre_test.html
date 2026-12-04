@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Theatre Test</title>
+<style>
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #F6E7DC; }
+  canvas { display: block; cursor: pointer; }
+  .panel { position: fixed; color: #2E3A59; font: 15px/1.45 "DM Serif Display", Georgia, serif;
+           background: rgba(244,235,221,.92); border: 1px solid #2E3A59; padding: 8px 14px; }
+  #title { left: 16px; top: 14px; font-size: 13px; }
+  #prompt { left: 50%; bottom: 42px; transform: translateX(-50%); font-size: 18px; display: none; }
+</style>
+<!-- 剧院测试页：广场 + 剧院外壳（街道的 makeTheatre）+ 小人 + 第三人称 + 剧院站点。
+     ?key=<raw/theatre 里做好的 key> 不经后端直接读结果（默认 477aab222b）；?api=1 经 server.py（http://localhost:5080）
+     ?ids=a,b,c 袋子里的新闻 -->
+<script type="importmap">{"imports": {"three": "../../../5_News_Dance/web/three.module.min.js"}}</script>
+</head>
+<body>
+<div id="title" class="panel"><b>Theatre test</b> · W A S D to walk · E to enter</div>
+<div id="prompt" class="panel"></div>
+<script type="module">
+import * as THREE from "three";
+import * as S from "../lib/town_style.js";
+import { makeTheatre } from "../street/buildings.js";
+import { Player } from "../street/player.js";
+import { ThirdPerson } from "../street/third_person.js";
+import { Theatre } from "./theatre.js";
+
+const q = new URLSearchParams(location.search);
+const renderer = S.makeRenderer(document.body);
+const scene = new THREE.Scene(); S.setupScene(scene);
+const camera = S.makeCamera(); S.onResize(renderer, camera);
+await S.fontsReady();
+
+const ground = new THREE.Mesh(new THREE.PlaneGeometry(60, 60), S.mat.ground(15, 15));
+ground.rotation.x = -Math.PI / 2; ground.position.z = -26; ground.receiveShadow = true; scene.add(ground);
+const shell = makeTheatre({}); shell.group.position.set(0, 0, -31); scene.add(shell.group);
+
+const player = new Player(); player.group.position.set(0, 0, -22); player.group.rotation.y = Math.PI; scene.add(player.group);
+const ids = (q.get("ids") || "3164139,3194696,3194381,3194462").split(",");
+player.setBag(ids.length);
+const theatre = new Theatre({ scene, player, staticKey: q.get("api") ? null : (q.get("key") || "477aab222b") });
+
+const $ = id => document.getElementById(id);
+const hud = { flash() {}, prompt(t) { $("prompt").style.display = t ? "block" : "none"; $("prompt").textContent = t; }, station(st) { if (st) this.prompt(""); } };
+const walkable = (x, z) => Math.abs(x) < 11 && z > -29.6 && z < -12;
+const tp = new ThirdPerson({ camera, player, dom: renderer.domElement, walkable, cameraFree: () => true,
+                             stations: [theatre.station], hud, bag: { ready: true, ids } });
+const clock = new THREE.Clock();
+renderer.setAnimationLoop(() => {
+  const dt = Math.min(clock.getDelta(), 0.05);
+  tp.update(dt); theatre.update(dt);
+  renderer.render(scene, camera);
+});
+window.__t = { scene, camera, player, tp, theatre };
+</script>
+</body>
+</html>
