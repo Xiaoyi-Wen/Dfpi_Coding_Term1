@@ -1,96 +1,96 @@
-# 5_News_Dance · News Ball（新闻的舞会）
+# 5_News_Dance · News Ball
 
 What a news story is **about** becomes a note; how it is **written** becomes a dancer.
 432 TechCrunch AI stories (11 Sep – 2 Nov 2026). Search the news, cast up to eight dancers, and watch them perform together.
 
-## 运行网页（完整版：演出由 Blender 渲染）
+## Running the web page (full version: the show is rendered by Blender)
 
-1. 打开 Blender，确认 MCP 插件显示 Server is running（和第三周一样）
-2. 终端里：
+1. Open Blender and check that the MCP add-on says "Server is running" (as in week 3)
+2. In a terminal:
 ```
 conda activate dfpi
 cd 5_News_Dance
 python server.py
 ```
-3. 浏览器打开 http://localhost:5070 。挑 2–8 篇新闻 → Start the show → 等 Blender 渲染（8 人约 1.5 分钟）→ 播放。
-   同一组演员渲染过就存在 `web/shows/`，再点直接播放。
+3. Open http://localhost:5070 in a browser. Pick 2–8 stories → Start the show → wait for Blender to render (about 1.5 minutes for 8 dancers) → play.
+   A cast that has been rendered once is saved in `web/shows/`, so clicking again plays it straight away.
 
-链路：网页 → server.py →（MCP）→ Blender 搭舞台、存 show.blend → 后台 Blender 渲染 show.mp4 → 网页播放。
+Chain: web page → server.py → (MCP) → Blender builds the stage and saves show.blend → Blender renders show.mp4 in the background → the web page plays it.
 
-## 文件夹
+## Folders
 
-| 文件夹 | 放什么 |
+| Folder | Contents |
 |---|---|
-| `source/` | 新闻原文、话题、spaCy 分句（从 `3_News_Kitchen` 复制来，原文件没动） |
-| `raw/` | AIST++ 舞蹈数据、SMPL 人体模型、匹配缓存。**不上传 GitHub**（许可不允许再分发，体积也大） |
-| `scripts/` | 所有处理脚本，在本文件夹里用 `python3 scripts/<名字>.py` 运行 |
-| `data/` | `score.json`：每天每个话题的篇数和音高 |
-| `web/` | 网页 `index.html` + `data/`（网页读取的数据）+ `shows/`（Blender 渲染好的演出，不上传）+ `demo/`（示例演出：没有启动 `server.py` 时，点开演会播放这一场）+ `stage_test/`（旧的舞台测试页） |
-| `server.py` | 本地后端：网页和 Blender（MCP）之间的桥 |
+| `source/` | Article text, topics and spaCy sentence splits (copied from `3_News_Kitchen`; the originals are untouched) |
+| `raw/` | AIST++ dance data, the SMPL body model and matching caches. **Not uploaded to GitHub** (the licences forbid redistribution, and the files are large) |
+| `scripts/` | All processing scripts; run them from this folder with `python3 scripts/<name>.py` |
+| `data/` | `score.json`: story count and pitch for each topic on each day |
+| `web/` | The page `index.html` + `data/` (data the page reads) + `shows/` (shows rendered by Blender, not uploaded) + `demo/` (a sample show, played when `server.py` is not running) + `stage_test/` (an old stage test page) |
+| `server.py` | Local back end: the bridge between the web page and Blender (MCP) |
 
-## 设计规则
+## Design rules
 
-整个项目只有一条映射：新闻**说了什么**决定音乐，新闻**怎么写的**决定舞者。
+The whole project rests on one mapping: what a story **says** decides the music; how it is **written** decides the dancer.
 
-### 音乐：新闻说了什么
+### Music: what the story says
 
-- **话题 → 音高**：19 个主话题按总篇数排序，篇数最多的音最低；只用五声音阶，从 C3（Agents）到 G6（China）。
-- **篇数 → 一小节敲几下**：一天 = 一小节，16 格；当天有 k 篇，就把 k 下尽量均匀地放进 16 格（欧几里得节奏），都从第 1 格开始。
-- 音色为锯齿波（起音 30 毫秒内从 3 倍音高滑落），一小节 1.5 秒。
-- 演出时，统计范围换成用户挑的这几篇，规则不变。
+- **Topic → pitch**: the 19 main topics are sorted by total story count, and the most common topic gets the lowest note. Only a pentatonic scale is used, from C3 (Agents) to G6 (China).
+- **Story count → hits per bar**: one day = one bar of 16 steps. If a day has k stories, the k hits are spread as evenly as possible over the 16 steps (a Euclidean rhythm), always starting on step 1.
+- The sound is a sawtooth wave whose pitch drops from 3× within the first 30 ms; one bar lasts 1.5 seconds.
+- During a show, the counts come only from the stories the visitor picked; the rules stay the same.
 
-### 舞者：新闻怎么写的
+### Dancers: how the story is written
 
-1. **句子笔迹**（沿用 `4_News_Drawing` 的 E4 实验）：一句一段；带引号的句子右转 70°，其他句子左转 20°；每段长度 = 词数 × 0.07。分句用 spaCy。
-2. **笔迹 → 舞姿**：笔迹沿线取 56 个点；舞姿库中每段舞蹈每 0.5 秒取一帧，绕竖直轴转 8 个角度投影成 2D，沿 14 根骨头各取 4 个点；都居中、缩放到同一大小后，用 chamfer 距离（双向最近点平均距离）找最像的姿势。
-3. **舞姿库**：只用 AIST++ 中有 SMPL 动作的 411 段（共 74,728 个 2D 姿势），保证每个匹配结果都能渲染成人体。
-4. **一小节动作**：从原舞蹈中匹配帧稍前的位置截取 1.5 秒，起点选在首尾姿势最接近处，每小节循环一次。
-5. **不重复**：每篇新闻存一个最佳匹配和一个来自不同舞蹈的备选；同一场演出里撞了就用备选。
-6. **人体**：SMPL 模型（6890 个顶点、24 个关节）。检索阶段是白模，上台后换上服装色。
-7. **服装颜色**：把新闻配图的颜色聚成 6 类，只保留占比 5% 以上的，按饱和度 × 亮度取最鲜艳的 4 种，依次给上身、下身、手臂、腿。
+1. **Sentence handwriting** (from experiment E4 in `4_News_Drawing`): one segment per sentence. Sentences with quotes turn right 70°, other sentences turn left 20°, and each segment is word count × 0.07 long. Sentences are split with spaCy.
+2. **Handwriting → pose**: 56 points are taken along the handwriting line. In the pose library, every dance is sampled every 0.5 seconds, each frame is rotated to 8 angles around the vertical axis and projected to 2D, and 4 points are taken along each of 14 bones. Both sides are centred and scaled to the same size, and chamfer distance (the mean nearest-point distance in both directions) finds the closest pose.
+3. **Pose library**: only the 411 AIST++ sequences that have SMPL motion (74,728 2D poses in all), so every match can be rendered as a body.
+4. **One bar of movement**: a 1.5-second clip is cut from the original dance just before the matched frame, starting where the first and last poses are closest, and loops once per bar.
+5. **No repeats**: each story keeps a best match and a backup from a different dance; if two dancers in one show collide, the backup is used.
+6. **Body**: the SMPL model (6,890 vertices, 24 joints). During search it is a plain white model; on stage it wears the costume colours.
+7. **Costume colours**: the lead image's colours are clustered into 6 groups, groups under 5% are dropped, and the 4 most vivid by saturation × brightness are kept, assigned in order to upper body, lower body, arms and legs.
 
-### 演出结构
+### Show structure
 
-按发布日期，每位舞者上台独舞 2 小节（镜头给近景）→ 全员合跳 6 小节 → 谢幕 1 小节 → 结尾 1 小节。8 人共 24 小节、36 秒。
+In order of publication date, each dancer comes on for a 2-bar solo (camera close-up) → everyone dances together for 6 bars → 1 bar of bows → 1 closing bar. With 8 dancers that is 24 bars, 36 seconds.
 
-## 与第四周作业要求的对应
+## How this meets the week 4 brief
 
-| 要求 | 本项目 |
+| Requirement | This project |
 |---|---|
-| 2–3 个不同模态的数据集 + 机器学习分析 | 文本（新闻；Ollama 话题分类、spaCy 分句）、3D 动作（AIST++）、图像（新闻配图取色） |
-| 词搜索 | 网页里按标题和正文搜索，命中高亮 |
-| 自己的转译脚本、跨模态 | 文本 → 声音（`3c_rhythm.py`）；文本 → 笔迹 → 3D 动作（`4_match_test.py`、`4b_match_body.py`）；网页实时合成声音 |
-| 界面通过 MCP 连接软件 | 网页 → `server.py` → Blender MCP → Blender 搭舞台并渲染整场演出 |
-| 使用 Ollama | `qwen3-coder:30b` 为每篇新闻标注话题 |
+| 2–3 datasets in different modalities + machine learning analysis | Text (news; Ollama topic labelling, spaCy sentence splitting), 3D motion (AIST++), images (colours from lead images) |
+| Word search | The page searches headlines and body text and highlights matches |
+| Own translation scripts, across modalities | Text → sound (`3c_rhythm.py`); text → handwriting → 3D motion (`4_match_test.py`, `4b_match_body.py`); live sound synthesis in the page |
+| Interface connected to software through MCP | Web page → `server.py` → Blender MCP → Blender builds the stage and renders the whole show |
+| Use of Ollama | `qwen3-coder:30b` labels each story's topic |
 
-## 脚本
+## Scripts
 
-| 脚本 | 作用 |
+| Script | Role |
 |---|---|
-| `3_score_sound.py` | 每天每个话题的篇数 → `data/score.json`，定音高 |
-| `3b_single_day.py` | 单独听某一天的声音 |
-| `3c_rhythm.py` | 节奏版音乐试听 |
-| `4_match_test.py` | 笔迹取点、匹配方法对比（火柴人展示） |
-| `4b_match_body.py` | 在 411 段 SMPL 动作里匹配，人体展示 |
-| `5_av_test.py` | 音乐 + 舞者合成视频（按天） |
-| `6_stage_prep.py` | 舞台测试数据、节目单、服装取色 |
-| `7_build_web_data.py` | 生成网页需要的全部数据 → `web/data/` |
-| `smpl_convert.py` / `smpl_np.py` / `render_body.py` | SMPL 模型转换、计算、渲染 |
-| `show_plan.py` | 一场演出的剧本：出场、动作去重、走位、敲击、声音 |
-| `8_blender_stage.py` | 在 Blender 里搭舞台、渲染整场视频 |
+| `3_score_sound.py` | Story count per topic per day → `data/score.json`; sets the pitches |
+| `3b_single_day.py` | Listen to a single day |
+| `3c_rhythm.py` | Preview the rhythmic version of the music |
+| `4_match_test.py` | Handwriting sampling and a comparison of matching methods (shown with stick figures) |
+| `4b_match_body.py` | Matching against the 411 SMPL sequences, shown with bodies |
+| `5_av_test.py` | Music + dancers combined into a video (by day) |
+| `6_stage_prep.py` | Stage test data, programme and costume colours |
+| `7_build_web_data.py` | Builds all the data the web page needs → `web/data/` |
+| `smpl_convert.py` / `smpl_np.py` / `render_body.py` | SMPL model conversion, computation and rendering |
+| `show_plan.py` | The script of one show: entrances, avoiding repeated moves, stage paths, hits, sound |
+| `8_blender_stage.py` | Builds the stage in Blender and renders the whole show |
 
-## 重新生成网页数据
+## Rebuilding the web data
 
-改了笔迹规则或匹配方法后：
+After changing the handwriting rule or the matching method:
 
 ```
 python3 scripts/7_build_web_data.py
 ```
-每次最多算约 2 分钟，看到「请再运行一次」就再运行，直到显示「已导出 web/data/」。
-如果改的是笔迹，先删掉（或改名）`raw/cache/match_top40.json`，舞姿库缓存 `raw/cache/lib_411.npz` 不用动。
+Each run computes for up to about 2 minutes. If it says to run again, run it again until it says the data has been exported to `web/data/`.
+If you changed the handwriting rule, first delete (or rename) `raw/cache/match_top40.json`; the pose library cache `raw/cache/lib_411.npz` can stay.
 
-## 数据来源和许可
+## Data sources and licences
 
-- 新闻：TechCrunch 公开的 WordPress REST API
-- 舞蹈：AIST++ Dance Motion Dataset（Google / AIST）
-- 人体：SMPL（Max Planck Institute for Intelligent Systems），非商业用途
+- News: TechCrunch's public WordPress REST API
+- Dance: AIST++ Dance Motion Dataset (Google / AIST)
+- Body: SMPL (Max Planck Institute for Intelligent Systems), non-commercial use

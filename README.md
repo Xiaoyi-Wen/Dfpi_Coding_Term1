@@ -1,72 +1,79 @@
-# Dfpi Coding · 本学期 coding 项目合集
+# Dfpi Coding · This term's coding projects
 
-本学期的五个项目，按课程顺序编号。前两个是 Workshop 练习（抓取数据、用视觉模型分析数据），后三个用同一批 TechCrunch AI 新闻，各做了一件作品：做成汉堡、画成画、编成舞。
+Six projects from this term, numbered in course order. The first two are workshop exercises: scraping data, and analysing data with vision models. The other four all work with the same set of TechCrunch AI news stories. Each one translates the news into something else: a burger, a drawing, a dance, and finally a small town that puts these translations side by side.
 
-| 编号 | 文件夹 | 一句话介绍 | 形式 |
+| No. | Folder | In one sentence | Form |
 |---|---|---|---|
-| 1 | [`1_Scraping_Dataset`](1_Scraping_Dataset) | 用 Selenium 抓取 TechCrunch AI 频道里关于 OpenAI 的报道（标题、链接、配图） | Jupyter Notebook |
-| 2 | [`2_Data_Analysis`](2_Data_Analysis) | 通过博物馆 API 收集两组藏品图片（芝加哥艺术博物馆的静物画、大都会博物馆的舞蹈主题作品），再用 CLIP / YOLO / YOLOE / SAM 2.1 做语义检索、目标检测和分割 | Jupyter Notebook |
-| 3 | [`3_News_Kitchen`](3_News_Kitchen) | **Overload Diner · 新闻食堂**：挑几条 AI 新闻下单，Blender 把它们用文章自己的词做成一个汉堡，肉饼里红字（实体词）和白字（模糊与强化词）的比例一眼可见 | Python + Flask + Blender MCP + three.js 网页 |
-| 4 | [`4_News_Drawing`](4_News_Drawing) | 新闻文本变成画：词的生命线、句子的笔迹等四个实验 | Python 脚本，输出 PNG + CSV |
-| 5 | [`5_News_Dance`](5_News_Dance) | **News Ball · 新闻的舞会**：新闻讲什么变成音符，新闻怎么写变成舞者，最多八篇新闻同台跳一场，由 Blender 渲染 | Python + Flask + Blender MCP + three.js 网页 |
+| 1 | [`1_Scraping_Dataset`](1_Scraping_Dataset) | Scrape TechCrunch AI coverage of OpenAI with Selenium (headline, link, image) | Jupyter Notebook |
+| 2 | [`2_Data_Analysis`](2_Data_Analysis) | Collect two sets of collection images through museum APIs (still lifes from the Art Institute of Chicago, dance-themed works from The Met), then run semantic search, object detection and segmentation with CLIP / YOLO / YOLOE / SAM 2.1 | Jupyter Notebook |
+| 3 | [`3_News_Kitchen`](3_News_Kitchen) | **Overload Diner**: order a few AI stories and Blender cooks them into a burger made of each article's own words. The mix of red words (named entities) and white words (hedges and boosters) in the patty shows at a glance | Python + Flask + Blender MCP + three.js web page |
+| 4 | [`4_News_Drawing`](4_News_Drawing) | News text turned into drawings: four experiments, including word lifelines and sentence handwriting | Python script, PNG + CSV output |
+| 5 | [`5_News_Dance`](5_News_Dance) | **News Ball**: what a story is about becomes a note, how it is written becomes a dancer; up to eight stories dance together on one stage, rendered by Blender | Python + Flask + Blender MCP + three.js web page |
+| 6 | [`6_News_Town`](6_News_Town) | **News Town**: a walkable 3D town. Pick a bag of 2–8 stories at the kiosk, then walk into a restaurant, a boutique and a theatre; each one translates the same bag into real food, historical garments, or a dance | Python + Flask + Blender MCP + three.js web page |
 
-项目 3、5 各有自己的 README，里面有完整流程和文件说明。
+Projects 3, 5 and 6 each have their own README with the full pipeline and a file guide.
 
-## 运行环境
+## Environment
 
-| 项目 | 版本 / 说明 |
+| Item | Version / notes |
 |---|---|
-| Python | 3.11，conda 环境 `dfpi` |
-| Blender | 5.2 LTS，项目 3、5 用到；需要装好 Blender MCP 插件 |
-| Blender MCP | `tools/blender_mcp/`，**不在仓库里**，需要自己克隆：`git clone https://projects.blender.org/lab/blender_mcp.git tools/blender_mcp` |
-| uv | 用来启动 Blender MCP server（`server.py` 会自动调用） |
-| Ollama（可选） | 项目 3 用它生成营养标签上的文字，默认模型 `qwen3-coder:30b`，可以用环境变量 `DINER_MODEL` 换成别的模型 |
-| 浏览器 | 项目 3、5 的网页用 three.js，相关文件已放在各自的 `web/` 里，不需要联网 |
+| Python | 3.11, conda environment `dfpi` |
+| Blender | 5.2 LTS, used by projects 3, 5 and 6; needs the Blender MCP add-on |
+| Blender MCP | `tools/blender_mcp/`, **not in this repo**. Clone it yourself: `git clone https://projects.blender.org/lab/blender_mcp.git tools/blender_mcp` |
+| uv | Starts the Blender MCP server (each project's `server.py` calls it automatically) |
+| Ollama (optional) | Project 3 uses it to write the nutrition-label text and project 6 uses it for the TV news script, both with `qwen3:4b`. Project 3 can switch model with the `DINER_MODEL` environment variable |
+| Browser | The web pages of projects 3, 5 and 6 use three.js; the library files are already in each project's `web/` folder, so no internet connection is needed |
 
-主要的 Python 库：
+Main Python libraries:
 
 ```bash
-pip install pandas numpy matplotlib pillow requests tqdm scikit-learn   # 通用
-pip install selenium                                                   # 项目 1
-pip install torch transformers huggingface_hub ultralytics             # 项目 2、3（CLIP / YOLO / SAM）
-pip install flask mcp                                                  # 项目 3、5（网页后端、调用 Blender）
-pip install spacy spacy-transformers rembg                             # 项目 3
+pip install pandas numpy matplotlib pillow requests tqdm scikit-learn   # general
+pip install selenium                                                   # project 1
+pip install torch transformers huggingface_hub ultralytics             # projects 2, 3, 6 (CLIP / YOLO / SAM)
+pip install flask mcp                                                  # projects 3, 5, 6 (web back end, calling Blender)
+pip install spacy spacy-transformers rembg                             # projects 3, 6
 python -m spacy download en_core_web_trf
+python -m spacy download en_core_web_sm                                # projects 5, 6 (sentence splitting)
 ```
 
-所有命令都**从仓库根目录进入对应文件夹再运行**，例如 `cd 3_News_Kitchen && python server.py`。代码里的路径都是相对于脚本所在位置的，仓库克隆到哪里都能用。Notebook 需要在它自己所在的文件夹里打开（Jupyter 默认就是这样）。
+Run every command **from the repo root, after changing into the project folder**, for example `cd 3_News_Kitchen && python server.py`. All paths in the code are relative to the script's own location, so the repo works wherever it is cloned. Open each notebook from its own folder (Jupyter does this by default).
 
-## 用到的模型
+## Models
 
-模型权重体积大，没有放进仓库，第一次运行时会自动下载；也可以手动下载后放到下面写的位置。
+Model weights are large and are not in the repo. They download automatically on first run, or you can download them yourself and put them where the table says.
 
-| 模型 | 用在 | 放在哪里 / 怎么获取 |
+| Model | Used in | Where it goes / how to get it |
 |---|---|---|
-| CLIP `openai/clip-vit-base-patch32` | 项目 2 | `2_Data_Analysis/workshop2_data/checkpoints/`，Notebook 会从 Hugging Face 下载 |
-| CLIP `openai/clip-vit-large-patch14` | 项目 3（新闻文本向量、语义搜索） | 同上，`main.py` 第一次运行时下载（约 1.7 GB） |
-| YOLO `yolo26n.pt`、YOLOE `yoloe-26s-seg.pt` | 项目 2 | `2_Data_Analysis/`，由 ultralytics 自动下载 |
-| SAM 2.1 `sam2.1_b.pt` | 项目 2 | `2_Data_Analysis/`，由 ultralytics 自动下载 |
-| MobileCLIP 2 `mobileclip2_b.ts` | 项目 2（YOLOE 的文本编码器） | `2_Data_Analysis/`，由 ultralytics 自动下载 |
-| spaCy `en_core_web_trf` | 项目 3（命名实体识别、分句；项目 5 直接沿用它的分句结果 `source/sentences_spacy.json`） | `python -m spacy download en_core_web_trf` |
-| rembg（U²-Net） | 项目 3（海报抠图） | 第一次调用时自动下载 |
-| SMPL 人体模型 v1.1.0 | 项目 5（舞者身体） | 需要在 [smpl.is.tue.mpg.de](https://smpl.is.tue.mpg.de) 注册后下载，放到 `5_News_Dance/raw/SMPL_python_v.1.1.0/`。**许可证不允许再分发** |
+| CLIP `openai/clip-vit-base-patch32` | Projects 2, 6 (filtering garment photos) | `2_Data_Analysis/workshop2_data/checkpoints/`, downloaded from Hugging Face by the notebook |
+| CLIP `openai/clip-vit-large-patch14` | Project 3 (news text vectors, semantic search) | Same folder; `main.py` downloads it on first run (about 1.7 GB) |
+| YOLO `yolo26n.pt`, YOLOE `yoloe-26s-seg.pt` | Project 2 | `2_Data_Analysis/`, downloaded automatically by ultralytics |
+| SAM 2.1 `sam2.1_b.pt` | Projects 2, 6 (garment silhouettes) | `2_Data_Analysis/`, downloaded automatically by ultralytics |
+| MobileCLIP 2 `mobileclip2_b.ts` | Project 2 (YOLOE's text encoder) | `2_Data_Analysis/`, downloaded automatically by ultralytics |
+| spaCy `en_core_web_trf` | Projects 3, 6 (named entity recognition) | `python -m spacy download en_core_web_trf` |
+| spaCy `en_core_web_sm` | Projects 5, 6 (sentence splitting) | `python -m spacy download en_core_web_sm` |
+| rembg (U²-Net) | Project 3 (cutting out poster images) | Downloaded on first call |
+| bge-small `BAAI/bge-small-en-v1.5` | Project 6 (topic classifier) | Downloaded from Hugging Face on first run |
+| Depth Anything V2 Small | Project 6 (garment relief) | Downloaded from Hugging Face on first run |
+| SMPL body model v1.1.0 | Projects 5, 6 (dancers' bodies) | Register at [smpl.is.tue.mpg.de](https://smpl.is.tue.mpg.de) and download, then put it in `5_News_Dance/raw/SMPL_python_v.1.1.0/`. **The licence does not allow redistribution** |
 
-## 不在仓库里的数据
+## Data not in the repo
 
-下面这些是因为体积、版权或许可原因没有上传的数据（见 [`.gitignore`](.gitignore)），本地运行前需要先生成或下载：
+These were left out for size, copyright or licence reasons (see [`.gitignore`](.gitignore)). Generate or download them before running locally:
 
-| 数据 | 怎么得到 |
+| Data | How to get it |
 |---|---|
-| 项目 1 的配图 `1_Scraping_Dataset/images/` | 运行 `Scraping_scripts.ipynb` |
-| 项目 2 的藏品图片 `workshop2_data/*/images/` | 运行 `aic.ipynb` / `met.ipynb` 里的 API 下载部分（藏品为公有领域图片） |
-| TechCrunch 新闻正文和首页图 `3_News_Kitchen/data/` | `cd 3_News_Kitchen && python collect_news.py && python main.py`。**项目 4 和项目 5 的 `6_stage_prep.py` 也读取这里的数据，所以要先跑这一步** |
-| 项目 5 的新闻原文 `5_News_Dance/source/articles.jsonl` | 从 `3_News_Kitchen/data/articles.jsonl` 复制过来 |
-| AIST++ 舞蹈数据 `5_News_Dance/raw/aistpp/` | 从 [AIST++ 官网](https://google.github.io/aistplusplus_dataset/) 下载 |
-| Blender 生成的结果（`blender_out/`、`web/shows/`、`.blend`） | 运行项目时自动生成 |
+| Project 1 images `1_Scraping_Dataset/images/` | Run `Scraping_scripts.ipynb` |
+| Project 2 collection images `workshop2_data/*/images/` | Run the API download part of `aic.ipynb` / `met.ipynb` (public-domain works) |
+| TechCrunch article text and lead images `3_News_Kitchen/data/` | `cd 3_News_Kitchen && python collect_news.py && python main.py`. **Projects 4, 5 (`6_stage_prep.py`) and 6 also read this data, so run this step first** |
+| Project 5 article text `5_News_Dance/source/articles.jsonl` | Copy it from `3_News_Kitchen/data/articles.jsonl` |
+| AIST++ dance data `5_News_Dance/raw/aistpp/` | Download from the [AIST++ website](https://google.github.io/aistplusplus_dataset/) |
+| Project 6 raw data `6_News_Town/raw/` (today's news, news cards, NutritionVerse-3D, Met garment photos) | See [`6_News_Town/README.md`](6_News_Town/README.md) |
+| Blender output (`blender_out/`, `web/shows/`, `.blend`, results under `6_News_Town/raw/`) | Generated automatically when the projects run |
 
-## 数据来源与许可
+## Data sources and licences
 
-- 新闻：TechCrunch 公开的 WordPress REST API 和网页，仅用于课程学习，原文不随仓库分发
-- 藏品图片：Art Institute of Chicago API、The Met Collection API（公有领域作品）
-- 舞蹈动作：AIST++ Dance Motion Dataset（Google / AIST）
-- 人体模型：SMPL（Max Planck Institute for Intelligent Systems），仅限非商业用途
+- News: TechCrunch's public WordPress REST API and web pages, used for coursework only; article text is not distributed with this repo
+- Collection images: Art Institute of Chicago API and The Met Collection API (public-domain works)
+- 3D food: NutritionVerse-3D (CC BY-NC-SA 4.0), not distributed with this repo
+- Dance motion: AIST++ Dance Motion Dataset (Google / AIST)
+- Body model: SMPL (Max Planck Institute for Intelligent Systems), non-commercial use only
